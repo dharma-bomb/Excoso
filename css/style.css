@@ -368,8 +368,3 @@ p{line-height:1.65;color:var(--graphite);margin:0;font-size:1rem;}
   .product-detail__inner{grid-template-columns:1fr;}
   .product-gallery{position:static;}
 }
-
-/* Frames follow the uploaded photo's shape (ratio set by js/fit-frames.js) */
-.products__grid{ align-items:start; }
-.rail{ align-items:flex-start; }
-.p-card--photo, .rail__item--photo{ min-height:0; }

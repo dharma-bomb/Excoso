@@ -213,6 +213,3 @@ main.a-wrap{padding:2.5rem 1.5rem 5rem;display:flex;flex-direction:column;gap:2.
 .a-filter-row{display:flex;gap:1.2rem;flex-wrap:wrap;}
 .a-filter-row input[type=text]{font-family:var(--body);font-size:0.9rem;padding:0.4em 0.6em;border:1.5px solid var(--line);border-radius:6px;background:#fff;min-width:220px;}
 #addSpecBtn{margin-top:0.6rem;}
-/* Thumbnails follow the uploaded photo's shape (ratio set by ../js/fit-frames.js) */
-.a-gallery{ align-items:flex-start; }
-.a-uploader{ align-items:flex-start; }
