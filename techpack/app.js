@@ -289,21 +289,22 @@ function renderEditor() {
   const letters = Object.fromEntries(dimsOf(t).map(d => [d.name, d.L]));
   const vw = views(t.product);
   let h = `<nav class="nav scroll" aria-label="Sections">${SECS.map(([a, b]) => `<a href="#${a}" data-go="${a}">${b}</a>`).join('')}</nav>`;
+  h += `<p class="tip">Fill the sections from top to bottom. <b>Click a section title</b> to fold it away.</p>`;
   if (t.sample) h += `<p class="note" style="margin:14px 0 0"><span class="tag">Sample content</span> A filled-in example. Edit it, or press New to start fresh.</p>`;
 
-  h += `<section class="sec" id="s-info"><h2>${esc(p.name)} tech pack</h2><p class="h">Basic details shown on every page header.</p><div class="g">
+  h += `<section class="sec" id="s-info"><h2>${esc(p.name)} tech pack</h2><p class="h">Basic details shown on <b>every page header</b> of the PDF.</p><div class="g">
     ${fld('info.tpNo', 'Tech pack no')}${fld('info.style', 'Style name', { ph: 'e.g. Pegasus crew tee' })}${fld('info.styleNo', 'Style / article no')}
     ${fld('info.client', 'Client / brand')}${fld('info.season', 'Season / event')}${fld('info.po', 'PO / order ref')}
     ${fld('info.date', 'Issue date', { t: 'date' })}${fld('info.delivery', 'Delivery date', { t: 'date' })}${fld('info.status', 'Status', { sel: STATUS })}
     ${fld('info.rev', 'Revision')}${fld('info.prepared', 'Prepared by')}${fld('info.merch', 'Merchandiser')}
     ${fld('info.vendor', 'Factory / vendor')}${fld('info.desc', 'Product description', { ta: 2, w: 1 })}</div></section>`;
 
-  h += `<section class="sec" id="s-spec"><h2>Product specs</h2><p class="h">Press ▾ for the options for a ${esc(p.name.toLowerCase())}, or type your own.</p><div class="g">
+  h += `<section class="sec" id="s-spec"><h2>Product specs</h2><p class="h">Press <b>▾</b> for ready options for a ${esc(p.name.toLowerCase())}, or type your own.</p><div class="g">
     ${p.fields.map(f => fld('spec.' + f.k, f.l, { opts: f.o })).join('')}</div>
     ${t.xspec.map((x, i) => `<div class="row" style="margin-top:10px"><div style="flex:1">${fld(`xspec.${i}.l`, 'Spec name')}</div><div style="flex:2">${fld(`xspec.${i}.v`, 'Value')}</div>${xb('xspec', i, 'Remove spec')}</div>`).join('')}
     <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addX">+ Add custom spec</button></div></section>`;
 
-  h += `<section class="sec" id="s-col"><h2>Colours & sketch</h2><p class="h">The flat sketch takes your colours. Upload your own sketch or photo to replace it.</p>
+  h += `<section class="sec" id="s-col"><h2>Colours & sketch</h2><p class="h">The flat sketch takes <b>your colours</b>. Upload your own sketch or photo to replace it.</p>
     <div class="g">
       <label class="f"><span>Main / body colour</span><div class="swr"><input type="color" data-k="col.body" id="k-col-body" value="${hex(t.col.body)}" aria-label="Body colour"><input data-k="col.bodyName" id="k-col-bodyName" value="${esc(t.col.bodyName)}" placeholder="Colour name"></div></label>
       ${fld('col.bodyPms', 'Pantone / colour code', { ph: 'e.g. 19-4027 TCX' })}
@@ -314,7 +315,7 @@ function renderEditor() {
     <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc" data-drop="sk:${v}"><div class="lbl">${vw[i]}</div><div class="skw" id="ske-${v}"></div>
       <div class="row" style="justify-content:center;margin-top:8px">${fileBtn('sk', v, t.img[v] ? 'Replace image' : 'Upload own')}${t.img[v] ? `<button type="button" class="btn sm dan" data-a="rmSk" data-i="${v}">Use auto sketch</button>` : ''}</div></div>`).join('')}</div></section>`;
 
-  h += `<section class="sec" id="s-meas"><h2>Measurements</h2><p class="h">Each lettered point is highlighted on the sketch with its ${esc(t.base)} value. Type inches as decimals or fractions (27 5/8).</p>
+  h += `<section class="sec" id="s-meas"><h2>Measurements</h2><p class="h">Each lettered point is highlighted on the sketch with its ${esc(t.base)} value. Type inches as decimals or fractions, like <b>27 5/8</b>.</p>
     <div class="g" style="margin-bottom:12px">${fld('unit', 'Unit', { sel: [['inch', 'Inch'], ['cm', 'Centimetre'], ['mm', 'Millimetre']], re: 1 })}
       ${U === 'inch' ? fld('frac', 'Show inches as', { sel: [['1', 'Fractions (27 5/8)'], ['', 'Decimals (27.63)']], re: 1 }) : ''}
       <label class="f"><span>Sizes (comma separated)</span><input id="k-sizes" data-sizes="1" value="${esc(sz.join(', '))}"></label>
@@ -327,7 +328,7 @@ function renderEditor() {
     <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addM">+ Add measurement</button>${sz.length > 1 ? '<button type="button" class="btn sm" data-a="grade">Auto-grade from base size</button>' : ''}<button type="button" class="btn sm ghost" data-a="resetM">Reset to defaults</button></div></section>`;
 
   const f = scaleF(t);
-  h += `<section class="sec" id="s-brand"><h2>Artwork & branding</h2><p class="h">Upload each design and give its print / embroidery size. It is drawn on the product at true scale${f ? '' : ' (approximate for this product)'}, with its size marked.</p>
+  h += `<section class="sec" id="s-brand"><h2>Artwork & branding</h2><p class="h">Upload each design and give its <b>width and height</b>. It is drawn on the product at true scale${f ? '' : ' (approximate for this product)'}, with its size marked.</p>
     <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc"><div class="lbl">${vw[i]}</div><div class="skw" id="ska-${v}"></div></div>`).join('')}</div>
     ${t.brand.map((b, i) => `<div class="card" data-drop="art:${i}"><h4><span class="num">${i + 1}</span>${esc(b.place === 'Other' ? (b.other || 'Other placement') : b.place)}${b.method ? ` · <span style="font-weight:500">${esc(b.method)}</span>` : ''}${xb('brand', i, 'Remove artwork')}</h4>
       <div class="up" style="margin-bottom:12px"><div class="th">${img(b.img) ? `<img src="${img(b.img)}" alt="">` : 'No artwork'}</div>${fileBtn('art', i, img(b.img) ? 'Replace artwork' : 'Upload artwork')}${img(b.img) ? `<button type="button" class="btn sm dan" data-a="rmArt" data-i="${i}">Remove</button>` : ''}<span class="note">Upload, drag in, or click this card and paste (Ctrl+V). White edges are trimmed.</span></div>
@@ -358,14 +359,14 @@ function renderEditor() {
       ${fld(`details.${i}.notes`, 'Notes — how it should look, size, stitches per inch…', { ta: 2, w: 1 })}</div></div>`).join('') || '<p class="note">No details yet. Use the buttons above.</p>'}
   </section>`;
 
-  h += `<section class="sec" id="s-bom"><h2>Bill of materials</h2><p class="h">Fabrics, trims, labels and packing items per piece.</p>
+  h += `<section class="sec" id="s-bom"><h2>Bill of materials</h2><p class="h">Fabrics, trims, labels and packing items <b>per piece</b>.</p>
     <div class="scroll"><table class="ed"><thead><tr><th>Item</th><th>Description</th><th>Colour</th><th>Supplier</th><th>Qty</th><th>Unit</th><th>Cost (${esc(t.cost.cur)})</th><th></th></tr></thead><tbody>
     ${t.bom.map((b, i) => `<tr>${cell(`bom.${i}.item`, '', 'Item')}${cell(`bom.${i}.desc`, 'pom', 'Description')}${cell(`bom.${i}.color`, '', 'Colour')}${cell(`bom.${i}.supplier`, '', 'Supplier')}${cell(`bom.${i}.qty`, 'n', 'Qty', 'decimal')}${cell(`bom.${i}.unit`, 'n', 'Unit')}${cell(`bom.${i}.cost`, 'n', 'Cost', 'decimal')}<td>${xb('bom', i, 'Remove item')}</td></tr>`).join('')}
     </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addBom">+ Add material</button></div></section>`;
 
-  h += `<section class="sec" id="s-cons"><h2>Construction & quality</h2><p class="h">One point per line. Each line becomes a numbered instruction.</p>${fld('cons', 'Construction details', { ta: 8, w: 1 })}</section>`;
+  h += `<section class="sec" id="s-cons"><h2>Construction & quality</h2><p class="h"><b>One point per line.</b> Each line becomes a numbered instruction.</p>${fld('cons', 'Construction details', { ta: 8, w: 1 })}</section>`;
 
-  h += `<section class="sec" id="s-pack"><h2>Labels & packaging</h2><p class="h">How each piece is labelled, packed and shipped.</p><div class="g">
+  h += `<section class="sec" id="s-pack"><h2>Labels & packaging</h2><p class="h">How each piece is <b>labelled, packed and shipped</b>.</p><div class="g">
     ${fld('pack.main', 'Main / brand label')}${fld('pack.size', 'Size label')}${fld('pack.care', 'Care label')}${fld('pack.tag', 'Hang tag')}
     ${fld('pack.poly', 'Individual packing')}${fld('pack.carton', 'Outer carton')}${fld('pack.per', 'Pieces per carton')}${fld('pack.note', 'Packing notes', { ta: 2, w: 1 })}</div></section>`;
 
@@ -375,13 +376,13 @@ function renderEditor() {
     <tr><td></td><td><b>Total</b></td>${sz.map((s, j) => `<td class="tot" data-qs="${j}"></td>`).join('')}<td class="tot" data-qall></td><td></td></tr>
     </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addQ">+ Add colourway</button></div></section>`;
 
-  h += `<section class="sec" id="s-cost"><h2>Costing</h2><p class="h">Materials come from the BOM, branding from each artwork. Keep it internal or include it in the PDF.</p><div class="g">
+  h += `<section class="sec" id="s-cost"><h2>Costing</h2><p class="h">Materials come from the BOM, branding from each artwork. <b>Internal by default</b>, tick the box to include it in the PDF.</p><div class="g">
     ${fld('cost.cur', 'Currency', { sel: ['₹', '$', '€', '£', 'AED'], re: 1 })}${fld('cost.cmt', 'Making / CMT per pc', { im: 'decimal' })}${fld('cost.pack', 'Packing per pc', { im: 'decimal' })}
     ${fld('cost.freight', 'Freight per pc', { im: 'decimal' })}${fld('cost.ovh', 'Overhead %', { im: 'decimal' })}${fld('cost.margin', 'Margin %', { im: 'decimal' })}
     <label class="f row w" style="flex-direction:row;align-items:center"><input type="checkbox" data-k="cost.show" id="k-cost-show"${t.cost.show ? ' checked' : ''}><span>Include costing in the PDF</span></label></div>
     <div class="calc" id="calc"></div></section>`;
 
-  h += `<section class="sec" id="s-notes"><h2>Notes & approval</h2><p class="h">Special instructions, sign-off names and revision history.</p><div class="g">
+  h += `<section class="sec" id="s-notes"><h2>Notes & approval</h2><p class="h">Special instructions, <b>sign-off names</b> and revision history.</p><div class="g">
     ${fld('notes', 'General notes / special instructions', { ta: 4, w: 1 })}
     ${fld('appr.prep', 'Prepared by (sign-off)')}${fld('appr.check', 'Checked by')}${fld('appr.client', 'Client approval')}</div>
     <h3 style="font-size:15px;margin:20px 0 6px">Revision history</h3>
@@ -391,8 +392,20 @@ function renderEditor() {
     <div class="row" style="margin-top:30px;padding-top:18px;border-top:1px solid var(--line)"><button type="button" class="btn pri" data-a="pdf">Download PDF</button><button type="button" class="btn" data-a="dup">Duplicate this tech pack</button></div></section>`;
 
   const ed = $('#ed'), y = window.scrollY;
-  ed.innerHTML = h; window.scrollTo(0, y);
-  refreshSketch(); updateCalc();
+  ed.innerHTML = h; applyFold(); window.scrollTo(0, y);
+  refreshSketch(); updateCalc(); watchNav();
+}
+
+/* ===== folding sections + active section in the menu ===== */
+const FK = 'excoso-techpack-fold';
+const folded = () => { try { return new Set(JSON.parse(localStorage.getItem(FK) || '[]')); } catch (e) { return new Set(); } };
+function applyFold() { const f = folded(); $$('#ed .sec').forEach(s => s.classList.toggle('col', f.has(s.id))); }
+function toggleFold(sec, open) { const f = folded(); const c = open === undefined ? !sec.classList.contains('col') : !open; sec.classList.toggle('col', c); c ? f.add(sec.id) : f.delete(sec.id); try { localStorage.setItem(FK, JSON.stringify([...f])); } catch (e) { } }
+let navObs = null;
+function watchNav() {
+  navObs?.disconnect();
+  navObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) $$('#ed .nav a').forEach(a => a.classList.toggle('on', a.dataset.go === e.target.id)); }), { rootMargin: '-140px 0px -65% 0px' });
+  $$('#ed .sec').forEach(s => navObs.observe(s));
 }
 
 /* ===== calc ===== */
@@ -767,7 +780,8 @@ function bind() {
   ed.addEventListener('click', e => {
     const pin = e.target.closest('[data-pin]');
     if (pin) { const i = +pin.dataset.pin, d = cur.details[i], sv = pin.querySelector('svg'); if (d && d.pv && sv) { const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(sv.getScreenCTM().inverse()); d.px = Math.round(q.x); d.py = Math.round(q.y); commit(false); } return; }
-    const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); document.getElementById(g.dataset.go)?.scrollIntoView({ behavior: 'smooth' }); return; }
+    const hd = e.target.closest('.sec > h2'); if (hd) { toggleFold(hd.parentElement); return; }
+    const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); const sec = document.getElementById(g.dataset.go); if (sec) { toggleFold(sec, true); sec.scrollIntoView({ behavior: 'smooth' }); } return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     const a = b.dataset.a, i = +b.dataset.i, p = PR(cur.product), t = cur;
     const blankSizes = () => Object.fromEntries(t.sizes.map(s => [s, '']));
