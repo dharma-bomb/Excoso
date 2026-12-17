@@ -135,13 +135,16 @@ packaging, quantities and costing, exported as a vector PDF.
 - Open it at **excoso.in/techpack/** (or from **Tech Packs** in the admin
   panel sidebar). Team members sign in with a Firebase Authentication
   account, the same kind of login as the admin panel.
-- Every tech pack is shared: all signed-in team members see and edit the
-  same list, live. Each tech pack records who edited it last.
+- **Roles.** Each person gets a profile (their name) on first sign-in.
+  *Executives* (the default) see and edit only their own tech packs.
+  *Tech pack admins* see everyone's work, filter by employee, reassign
+  tech packs, change roles (Team button) and edit brand settings. The
+  Firestore rules enforce this, not just the screen.
 - Images (artwork, sketches, detail photos, logo) upload to Cloudinary
   under `excoso/techpacks/...`. Only their URLs are stored in Firestore.
-- Data lives in two Firestore collections: `techpacks` (one document per
-  tech pack) and `techpack_settings/main` (logo, company details,
-  default unit).
+- Data lives in Firestore: `techpacks` (one document per tech pack, with
+  `ownerUid`), `techpack_users` (name, email, role) and
+  `techpack_settings/main` (logo, company details, default unit).
 
 **One-time setup:**
 
@@ -151,6 +154,10 @@ packaging, quantities and costing, exported as a vector PDF.
 2. Add each team member in Firebase Console → Authentication → Users →
    **Add user**. Note: any user created there can also sign in to the
    admin panel and edit the catalog.
+3. Make yourself the first tech pack admin: sign in to `/techpack/` once,
+   then in Firebase Console → Firestore → `techpack_users` → your document,
+   change the field `role` from `executive` to `admin`. After that, manage
+   roles from the **Team** button.
 
 Files: `techpack/index.html` (page + styles), `techpack/app.js` (editor,
 PDF builder, Firebase sync, Cloudinary uploads), `techpack/data.js`
