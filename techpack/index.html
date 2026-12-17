@@ -29,7 +29,9 @@ button{cursor:pointer}
 .brand small{display:block;font-weight:500;font-size:12px;color:var(--mut);line-height:1}
 .sp{flex:1}
 .st{font-size:13px;color:var(--mut);white-space:nowrap}
-.st b{color:var(--ok);font-weight:600}
+.st b,.brand small b{color:var(--ok);font-weight:600}
+.brand small{white-space:nowrap}
+@media(max-width:1500px){.top .lbl{display:none}.top .btn{padding:0 12px}}
 #who{max-width:240px;overflow:hidden;text-overflow:ellipsis;color:var(--ink);font-weight:600}
 .role{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:#e7eef6;color:var(--pri);margin-left:4px;vertical-align:1px}
 .role.adm{background:#fff1b8;color:#7a4b00}
@@ -37,6 +39,21 @@ button{cursor:pointer}
 .li .own b{color:var(--ink);display:inline}
 .li .av{width:40px;height:40px;border-radius:50%;background:var(--pri);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
 .hlt{background:#fff1b8;padding:1px 5px;border-radius:4px}
+.subh{font-size:14px;margin:20px 0 10px;color:var(--pri)}
+.addm{background:#f8fafc;border:1px solid #e3e8ef;border-radius:14px;padding:16px;margin-bottom:6px}
+.addm input,.addm select{background:#fff}
+.li .av{position:relative}.li .av.inv{background:#cbd5e1}
+.li .av .dot{position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;border-radius:50%;background:#1f8a4c;border:2px solid #fff}
+.li .on{color:#1f8a4c;font-weight:600}
+.li.off{opacity:.55}
+.acsum{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-bottom:8px}
+.acsum div{background:#f8fafc;border:1px solid #e3e8ef;border-radius:12px;padding:10px 12px}
+.acsum b{display:block}.acsum span{font-size:12.5px;color:var(--mut)}.acsum span.on{color:#1f8a4c;font-weight:600}.acsum em{display:block;font-style:normal;font-size:12.5px;color:#3d3d48;margin-top:4px}
+.acl{max-height:52vh;overflow:auto}
+.ar{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;padding:8px 2px;border-bottom:1px solid #eef0f4;font-size:14px}
+.ar time{font-variant-numeric:tabular-nums;color:var(--mut);width:78px;flex:none;white-space:nowrap}
+.tagA{font-size:12px;font-weight:700;border:1px solid;border-radius:99px;padding:1px 8px}
+.ar a{color:var(--pri);font-weight:600}
 .li select.mini{max-width:170px}
 @media(max-width:600px){.li{flex-wrap:wrap}}
 .btn{display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 15px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:14px;white-space:nowrap}
@@ -57,15 +74,15 @@ button{cursor:pointer}
 .pc.on{border-color:var(--pri);background:var(--pri2);color:var(--pri)}
 </style>
 <header class="top">
-  <div class="brand"><img id="hLogo" alt="" hidden><div>Tech pack studio<small id="coName">Excoso</small></div></div>
+  <div class="brand"><img id="hLogo" alt="" hidden><div>Tech pack studio<small><span id="coName" hidden>Excoso</span><span id="status"></span></small></div></div>
   <div class="sp"></div>
-  <span class="st hide-s" id="status"></span>
-  <span class="st hide-s" id="who"></span>
-  <button class="btn ghost" id="bUndo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="hide-s">Undo</span></button>
-  <button class="btn" id="bTeam" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.6 3.5 5.2"/></svg><span class="hide-s">Team</span></button>
-  <button class="btn" id="bLib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v16H4zM14 4h6v16h-6z"/></svg><span class="hide-s">My tech packs</span></button>
-  <button class="btn" id="bNew"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="hide-s">New</span></button>
-  <button class="btn" id="bSet" title="Company details & logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1"/></svg><span class="hide-s">Company</span></button>
+    <span class="st hide-s" id="who"></span>
+  <button class="btn ghost" id="bUndo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="hide-s lbl">Undo</span></button>
+  <button class="btn" id="bAct" title="Team activity" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="hide-s lbl">Activity</span></button>
+  <button class="btn" id="bTeam" title="Team & members" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.6 3.5 5.2"/></svg><span class="hide-s lbl">Team</span></button>
+  <button class="btn" id="bLib" title="Tech packs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v16H4zM14 4h6v16h-6z"/></svg><span class="hide-s lbl">My tech packs</span></button>
+  <button class="btn" id="bNew" title="New tech pack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span class="hide-s lbl">New</span></button>
+  <button class="btn" id="bSet" title="Company details & logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1"/></svg><span class="hide-s lbl">Company</span></button>
   <button class="btn pri" id="bPdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg><span class="hide-s">Download</span> PDF</button>
   <a class="btn ghost hide-s" href="../admin/" title="Excoso admin panel">Admin</a>
   <button class="btn ghost" id="bOut" title="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>

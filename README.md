@@ -135,15 +135,19 @@ packaging, quantities and costing, exported as a vector PDF.
 - Open it at **excoso.in/techpack/** (or from **Tech Packs** in the admin
   panel sidebar). Team members sign in with a Firebase Authentication
   account, the same kind of login as the admin panel.
-- **Roles.** Each person gets a profile (their name) on first sign-in.
-  *Executives* (the default) see and edit only their own tech packs.
-  *Tech pack admins* see everyone's work, filter by employee, reassign
-  tech packs, change roles (Team button) and edit brand settings. The
-  Firestore rules enforce this, not just the screen.
+- **Members and roles.** Only people a tech pack admin adds (Team button →
+  Add a member) can use the studio. *Executives* see and edit only their
+  own tech packs. *Tech pack admins* see everyone's work, add or remove
+  members, change roles, reassign tech packs and edit brand settings.
+  The Firestore rules enforce this, not just the screen.
+- **Activity.** Admins see who is online, and a log of sign-ins, tech packs
+  created, opened, edited (by section), PDFs downloaded, deletions and
+  team changes (Activity button). Entries cannot be edited or deleted.
 - Images (artwork, sketches, detail photos, logo) upload to Cloudinary
   under `excoso/techpacks/...`. Only their URLs are stored in Firestore.
 - Data lives in Firestore: `techpacks` (one document per tech pack, with
-  `ownerUid`), `techpack_users` (name, email, role) and
+  `ownerUid`), `techpack_users` (name, email, role, last seen), `techpack_invites`,
+  `techpack_activity` (activity log) and
   `techpack_settings/main` (logo, company details, default unit).
 
 **One-time setup:**
@@ -151,13 +155,9 @@ packaging, quantities and costing, exported as a vector PDF.
 1. Paste the updated `firestore.rules` into Firebase Console → Firestore
    Database → Rules → **Publish** (it adds the `techpacks` and
    `techpack_settings` rules; nothing else changes).
-2. Add each team member in Firebase Console → Authentication → Users →
-   **Add user**. Note: any user created there can also sign in to the
-   admin panel and edit the catalog.
-3. Make yourself the first tech pack admin: sign in to `/techpack/` once,
-   then in Firebase Console → Firestore → `techpack_users` → your document,
-   change the field `role` from `executive` to `admin`. After that, manage
-   roles from the **Team** button.
+2. Make yourself the first tech pack admin: in Firebase Console →
+   Firestore → `techpack_users` → your document, set `role` to `admin`.
+   After that, add everyone else from the **Team** button in the studio.
 
 Files: `techpack/index.html` (page + styles), `techpack/app.js` (editor,
 PDF builder, Firebase sync, Cloudinary uploads), `techpack/data.js`

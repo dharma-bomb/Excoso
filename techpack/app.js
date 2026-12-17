@@ -43,6 +43,20 @@ function migrate() {
 const LSK = 'excoso-techpack-v1';
 let me = null, prof = null, unsub = [], cloudOk = true, loaded = false, libDraw = null, team = {};
 const isAdmin = () => prof?.role === 'admin';
+const ACOL = () => db.collection('techpack_activity'), ICOL = () => db.collection('techpack_invites');
+const tpLabel = t => t ? `${t.info?.style || PR(t.product).name}${t.info?.tpNo ? ' · ' + t.info.tpNo : ''}` : '';
+function logAct(action, t, detail = '') {
+  if (!me || !prof || !['admin', 'executive'].includes(prof.role)) return Promise.resolve();
+  return ACOL().add({ uid: me.uid, name: prof.name || me.email, email: me.email, action, tpId: t?.id || '', tpName: tpLabel(t), detail: String(detail || '').slice(0, 300), ts: Date.now() }).catch(() => { });
+}
+/* section-level edit tracking, logged in batches */
+const SECN = { info: 'Overview', spec: 'Specs', xspec: 'Specs', col: 'Colours & sketch', img: 'Colours & sketch', meas: 'Measurements', unit: 'Measurements', base: 'Measurements', frac: 'Measurements', dual: 'Measurements', sizes: 'Measurements', brand: 'Artwork', details: 'Details', bom: 'Materials', cons: 'Construction', pack: 'Packaging', qty: 'Quantity', cost: 'Costing', notes: 'Notes & approval', appr: 'Notes & approval', revs: 'Notes & approval' };
+const SECID = { 's-info': 'Overview', 's-spec': 'Specs', 's-col': 'Colours & sketch', 's-meas': 'Measurements', 's-brand': 'Artwork', 's-det': 'Details', 's-bom': 'Materials', 's-cons': 'Construction', 's-pack': 'Packaging', 's-qty': 'Quantity', 's-cost': 'Costing', 's-notes': 'Notes & approval' };
+let edits = {}, editT = null;
+function noteEdit(sec) { if (!cur || !sec) return; (edits[cur.id] ||= { t: cur, s: new Set() }).s.add(sec); edits[cur.id].t = cur; clearTimeout(editT); editT = setTimeout(flushEdits, 120000); }
+function flushEdits() { clearTimeout(editT); Object.values(edits).forEach(e => logAct('edit', e.t, 'Edited ' + [...e.s].join(', '))); edits = {}; }
+let beatT = null;
+function heartbeat() { if (!me || !prof) return; if (document.visibilityState === 'visible') UCOL().doc(me.uid).set({ lastSeen: Date.now(), lastPack: tpLabel(cur && !cur.sample ? cur : null) }, { merge: true }).catch(() => { }); }
 const owner = () => ({ ownerUid: me.uid, ownerName: prof?.name || me.email, ownerEmail: me.email });
 const UCOL = () => db.collection('techpack_users');
 function lsLoad() { try { const d = JSON.parse(localStorage.getItem(LSK) || '{}'); packs = d.packs || {}; Object.assign(settings, d.settings || {}); } catch (e) { } migrate(); }
@@ -660,7 +674,7 @@ async function exportPDF() {
   if (busy) return;
   if (!libsOK()) return toast('PDF engine is still loading. Try again in a moment.');
   busy = true; modal('Creating your PDF', '<p>Building a sharp vector PDF…</p><div class="bar"><i style="width:60%"></i></div>', []);
-  try { const doc = await buildPDF(cur); closeModal(); downloadBlob(doc.output('blob'), fileName(cur)); toast('PDF downloaded'); }
+  try { const doc = await buildPDF(cur); closeModal(); downloadBlob(doc.output('blob'), fileName(cur)); toast('PDF downloaded'); logAct('pdf', cur, 'Downloaded PDF'); }
   catch (e) { closeModal(); modal('Could not create the PDF', `<p>${esc(e?.message || String(e))}</p>`, [['OK', 'pri']]); }
   finally { busy = false; }
 }
@@ -682,7 +696,7 @@ function openPicker() {
   const d = $('#dlg'), prev = d.onclick;
   d.onclick = e => { const b = e.target.closest('[data-pick]'); if (!b) return prev?.(e); closeModal(); startNew(b.dataset.pick); };
 }
-function startNew(pid) { flush(); cur = Object.assign(newTP(pid), owner()); cur.info.prepared = prof?.name || ''; undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast(PR(pid).name + ' tech pack created'); }
+function startNew(pid) { flush(); flushEdits(); setTimeout(() => logAct('create', cur, 'New ' + PR(pid).name), 1500); cur = Object.assign(newTP(pid), owner()); cur.info.prepared = prof?.name || ''; undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast(PR(pid).name + ' tech pack created'); }
 function flush() { if (dirty) writeCur(); }
 
 function openLib() {
@@ -702,16 +716,16 @@ function openLib() {
   if ($('#libw')) $('#libw').onchange = () => draw();
   $('#libl').onchange = e => { const sel = e.target.closest('[data-own]'); if (!sel) return; const p = team[sel.value], t = packs[sel.dataset.own]; if (!p || !t) return;
     const o = { ownerUid: p.uid, ownerName: p.name || p.email, ownerEmail: p.email }; Object.assign(t, o); if (cur.id === t.id) Object.assign(cur, o);
-    COL().doc(t.id).set(o, { merge: true }).then(() => toast(`Assigned to ${o.ownerName}`), x => toast('Could not reassign: ' + x.message)); draw(); };
-  $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); const arr = Array.isArray(d.packs) ? d.packs : Object.values(d.packs || {}); let n = 0; arr.forEach(t => { if (t?.id && t.product) { packs[t.id] = fix(t); if (!isAdmin() || !t.ownerUid) Object.assign(packs[t.id], owner()); packs[t.id].updated = Date.now(); packs[t.id].updatedBy = me?.email || ''; COL().doc(t.id).set(clean(packs[t.id])).catch(x => toast('Restore failed: ' + x.message)); n++; } }); lsSave(); draw(''); toast(`${n} tech pack${n === 1 ? '' : 's'} restored`); } catch (x) { toast('That file is not a tech pack backup'); } };
+    COL().doc(t.id).set(o, { merge: true }).then(() => { toast(`Assigned to ${o.ownerName}`); logAct('assign', t, 'Assigned to ' + o.ownerName); }, x => toast('Could not reassign: ' + x.message)); draw(); };
+  $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); const arr = Array.isArray(d.packs) ? d.packs : Object.values(d.packs || {}); let n = 0; arr.forEach(t => { if (t?.id && t.product) { packs[t.id] = fix(t); if (!isAdmin() || !t.ownerUid) Object.assign(packs[t.id], owner()); packs[t.id].updated = Date.now(); packs[t.id].updatedBy = me?.email || ''; COL().doc(t.id).set(clean(packs[t.id])).catch(x => toast('Restore failed: ' + x.message)); n++; } }); lsSave(); draw(''); toast(`${n} tech pack${n === 1 ? '' : 's'} restored`); logAct('restore', null, `Restored ${n} tech pack(s) from backup`); } catch (x) { toast('That file is not a tech pack backup'); } };
   $('#dlg').onclick = async e => {
     if (e.target.closest('[data-m]')) { closeModal(); return; }
     const o = e.target.closest('[data-open]'), dp = e.target.closest('[data-dup]'), dl = e.target.closest('[data-del]'), ex = e.target.closest('[data-exp]');
-    if (o) { cur = fix(JSON.parse(JSON.stringify(packs[o.dataset.open]))); undo = []; last = JSON.stringify(cur); closeModal(); renderAll(); window.scrollTo(0, 0); }
+    if (o) { flushEdits(); cur = fix(JSON.parse(JSON.stringify(packs[o.dataset.open]))); logAct('open', cur, cur.ownerUid !== me.uid ? 'Owner: ' + (cur.ownerName || '') : ''); undo = []; last = JSON.stringify(cur); closeModal(); renderAll(); window.scrollTo(0, 0); }
     if (dp) { duplicate(packs[dp.dataset.dup]); closeModal(); }
     if (dl) {
       const t = packs[dl.dataset.del];
-      if (dl.dataset.sure) { delPack(t.id); if (t.id === cur.id) { const l = list(); cur = l.length ? fix(JSON.parse(JSON.stringify(l[0]))) : newTP('tee'); renderAll(); } draw($('#libq').value); toast('Deleted'); }
+      if (dl.dataset.sure) { logAct('delete', t, 'Deleted tech pack'); delPack(t.id); if (t.id === cur.id) { const l = list(); cur = l.length ? fix(JSON.parse(JSON.stringify(l[0]))) : newTP('tee'); renderAll(); } draw($('#libq').value); toast('Deleted'); }
       else { dl.dataset.sure = 1; dl.textContent = 'Delete?'; Object.assign(dl.style, { width: 'auto', fontSize: '13px', padding: '0 8px', color: '#b42318' }); }
     }
     if (ex) { downloadBlob(new Blob([JSON.stringify({ packs: list(), settings }, null, 1)], { type: 'application/json' }), 'excoso-tech-packs-backup.json'); toast('Backup saved'); }
@@ -721,22 +735,98 @@ function duplicate(src) {
   flush();
   const t = JSON.parse(JSON.stringify(src)); t.id = uid(); t.created = t.updated = Date.now(); delete t.sample;
   t.info.tpNo = nextNo(); t.info.style = (t.info.style || 'Untitled') + ' (copy)'; t.info.date = today(); Object.assign(t, owner());
-  cur = fix(t); undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast('Copy created');
+  cur = fix(t); undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast('Copy created'); setTimeout(() => logAct('copy', cur, 'Copied from ' + tpLabel(src)), 1500);
 }
 let teamDraw = null;
+const ago = ts => { if (!ts) return 'never'; const m = Math.round((Date.now() - ts) / 60000); if (m < 3) return 'online now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' h ago'; const d = Math.round(h / 24); return d < 30 ? d + ' days ago' : new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); };
+const online = p => p.lastSeen && Date.now() - p.lastSeen < 180000;
+const ROLES = [['executive', 'Executive'], ['admin', 'Tech pack admin'], ['removed', 'Remove access']];
+let invites = {};
 function openTeam() {
   const draw = teamDraw = () => {
     const el = $('#teaml'); if (!el) { teamDraw = null; return; }
     const cnt = uid => Object.values(packs).filter(t => t.ownerUid === uid).length;
-    el.innerHTML = Object.values(team).sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(p => `<div class="li"><div class="av">${esc((p.name || p.email || '?').trim()[0].toUpperCase())}</div><div class="t"><b>${esc(p.name || '—')}${p.uid === me.uid ? ' (you)' : ''}</b><span>${esc(p.email)} · ${cnt(p.uid)} tech pack${cnt(p.uid) === 1 ? '' : 's'}</span></div>
-      <select class="mini" data-role="${esc(p.uid)}"${p.uid === me.uid ? ' disabled title="You cannot change your own role"' : ''} aria-label="Role"><option value="executive"${p.role !== 'admin' ? ' selected' : ''}>Executive</option><option value="admin"${p.role === 'admin' ? ' selected' : ''}>Tech pack admin</option></select>
-      <button type="button" class="btn sm" data-see="${esc(p.uid)}">View work</button></div>`).join('') || '<p class="note">No one has signed in yet.</p>';
+    const ppl = Object.values(team).sort((a, b) => (a.role === 'removed') - (b.role === 'removed') || (a.name || '').localeCompare(b.name || ''));
+    const pend = Object.values(invites).filter(v => !ppl.some(p => (p.email || '').toLowerCase() === v.email));
+    el.innerHTML = ppl.map(p => `<div class="li${p.role === 'removed' ? ' off' : ''}"><div class="av">${esc((p.name || p.email || '?').trim()[0].toUpperCase())}${online(p) ? '<i class="dot"></i>' : ''}</div><div class="t"><b>${esc(p.name || '—')}${p.uid === me.uid ? ' (you)' : ''}</b><span>${esc(p.email)} · ${cnt(p.uid)} tech pack${cnt(p.uid) === 1 ? '' : 's'} · <span class="${online(p) ? 'on' : ''}">${p.role === 'removed' ? 'access removed' : ago(p.lastSeen)}</span>${p.lastPack && online(p) ? ` · working on <b>${esc(p.lastPack)}</b>` : ''}</span></div>
+      <select class="mini" data-role="${esc(p.uid)}"${p.uid === me.uid ? ' disabled title="You cannot change your own role"' : ''} aria-label="Role">${ROLES.map(([v, l]) => `<option value="${v}"${(p.role || 'executive') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <button type="button" class="btn sm" data-see="${esc(p.uid)}">Work</button><button type="button" class="btn sm ghost" data-act="${esc(p.uid)}">Activity</button></div>`).join('') +
+      (pend.length ? `<h4 class="subh">Invited — waiting for first sign-in</h4>` + pend.map(v => `<div class="li"><div class="av inv">${esc((v.name || v.email)[0].toUpperCase())}</div><div class="t"><b>${esc(v.name || v.email)}</b><span>${esc(v.email)} · ${v.role === 'admin' ? 'Tech pack admin' : 'Executive'}</span></div><button type="button" class="btn sm dan" data-uninv="${esc(v.email)}">Cancel invite</button></div>`).join('') : '');
   };
-  modal('Team', `<p><b class="hlt">Executives</b> see only their own tech packs. <b class="hlt">Tech pack admins</b> see everyone's work and manage roles. A person appears here after their first sign-in.</p><div class="lib" id="teaml"></div>`, [['Close']], true);
+  modal('Team', `<p><b class="hlt">Executives</b> see only their own tech packs. <b class="hlt">Tech pack admins</b> see everyone's work, add members and see all activity.</p>
+    <form class="addm" id="addm"><h4 class="subh" style="margin-top:0">Add a member</h4><div class="g">
+      <label class="f"><span>Name</span><input id="amName" required placeholder="e.g. Ravi Kumar"></label>
+      <label class="f"><span>Email</span><input id="amEmail" type="email" required placeholder="name@excoso.in"></label>
+      <label class="f"><span>Role</span><select id="amRole"><option value="executive">Executive</option><option value="admin">Tech pack admin</option></select></label>
+      <label class="f"><span>Temporary password</span><input id="amPass" type="text" minlength="6" placeholder="min 6 characters" autocomplete="off"><em class="note">Leave empty if they already have an Excoso login.</em></label>
+    </div><div class="row" style="margin-top:12px"><button class="btn pri sm" id="amBtn">Add member</button><span class="note" id="amMsg"></span></div></form>
+    <h4 class="subh">Members</h4><div class="lib" id="teaml"></div>`, [['Close']], true);
   draw();
-  $('#teaml').onchange = e => { const s2 = e.target.closest('[data-role]'); if (!s2) return; UCOL().doc(s2.dataset.role).set({ role: s2.value }, { merge: true }).then(() => toast('Role updated'), x => toast('Could not update role: ' + x.message)); };
+  ICOL().get().then(sn => { invites = {}; sn.forEach(d => invites[d.id] = { email: d.id, ...d.data() }); draw(); }).catch(() => { });
+  $('#addm').onsubmit = async e => {
+    e.preventDefault();
+    const name = $('#amName').value.trim(), email = $('#amEmail').value.trim().toLowerCase(), role = $('#amRole').value, pw = $('#amPass').value, msg = $('#amMsg'), btn = $('#amBtn');
+    if (Object.values(team).some(p => (p.email || '').toLowerCase() === email && p.role !== 'removed')) { msg.textContent = 'This person is already a member.'; return; }
+    btn.disabled = true; msg.textContent = 'Adding…';
+    try {
+      const old = Object.values(team).find(p => (p.email || '').toLowerCase() === email);
+      if (old) { await UCOL().doc(old.uid).set({ role, name }, { merge: true }); }
+      else {
+        await ICOL().doc(email).set({ email, name, role, by: me.email, at: Date.now() });
+        invites[email] = { email, name, role };
+        if (pw) {
+          try {
+            const sec = firebase.apps.find(a => a.name === 'adder') || firebase.initializeApp(firebaseConfig, 'adder');
+            const cr = await sec.auth().createUserWithEmailAndPassword(email, pw);
+            await UCOL().doc(cr.user.uid).set({ email, name, role, created: Date.now(), addedBy: me.email });
+            await sec.auth().signOut();
+          } catch (x) { if (!/email-already-in-use/.test(x.code || '')) throw x; }
+        }
+      }
+      logAct('member', null, `Added ${name} (${email}) as ${role === 'admin' ? 'admin' : 'executive'}`);
+      msg.innerHTML = `<b class="hlt">${esc(name)} added.</b> ${pw ? `Send them excoso.in/techpack/ with their email and the password <b>${esc(pw)}</b>.` : 'They sign in at excoso.in/techpack/ with their existing login.'}`;
+      $('#amName').value = $('#amEmail').value = $('#amPass').value = ''; draw();
+    } catch (x) { msg.textContent = 'Could not add: ' + (x.code === 'auth/weak-password' ? 'password must be at least 6 characters.' : x.message); }
+    finally { btn.disabled = false; }
+  };
+  $('#teaml').onchange = e => {
+    const s2 = e.target.closest('[data-role]'); if (!s2) return; const p = team[s2.dataset.role];
+    UCOL().doc(s2.dataset.role).set({ role: s2.value }, { merge: true }).then(() => { toast(s2.value === 'removed' ? 'Access removed' : 'Role updated'); logAct('role', null, `${p?.name || p?.email}: ${s2.value === 'removed' ? 'access removed' : 'role set to ' + s2.value}`); }, x => toast('Could not update role: ' + x.message));
+  };
   const prev = $('#dlg').onclick;
-  $('#dlg').onclick = e => { const v = e.target.closest('[data-see]'); if (!v) return prev?.(e); closeModal(); openLib(); const w = $('#libw'); if (w) { w.value = v.dataset.see; libDraw?.(); } };
+  $('#dlg').onclick = e => {
+    const v = e.target.closest('[data-see]'), ac = e.target.closest('[data-act]'), un = e.target.closest('[data-uninv]');
+    if (v) { closeModal(); openLib(); const w = $('#libw'); if (w) { w.value = v.dataset.see; libDraw?.(); } return; }
+    if (ac) { closeModal(); openActivity(ac.dataset.act); return; }
+    if (un) { ICOL().doc(un.dataset.uninv).delete().then(() => { delete invites[un.dataset.uninv]; draw(); toast('Invite cancelled'); }, x => toast(x.message)); return; }
+    prev?.(e);
+  };
+}
+
+/* ===== activity log (admins) ===== */
+const ACTN = { login: ['Signed in', '#1f8a4c'], logout: ['Signed out', '#6c6c78'], create: ['Created', '#12304e'], open: ['Opened', '#6c6c78'], edit: ['Edited', '#2563eb'], pdf: ['Downloaded PDF', '#d9480f'], delete: ['Deleted', '#b42318'], copy: ['Copied', '#12304e'], assign: ['Reassigned', '#7a4b00'], restore: ['Restored', '#7a4b00'], member: ['Team', '#7a4b00'], role: ['Team', '#7a4b00'] };
+let actRows = [];
+async function openActivity(uidF = '') {
+  const ppl = Object.values(team).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  modal('Team activity', `<div class="row" style="margin-bottom:12px"><select id="acW" class="mini" style="min-height:44px"><option value="">Everyone</option>${ppl.map(p => `<option value="${esc(p.uid)}"${p.uid === uidF ? ' selected' : ''}>${esc(p.name || p.email)}</option>`).join('')}</select>
+    <select id="acA" class="mini" style="min-height:44px"><option value="">All actions</option>${[['login', 'Sign-ins'], ['create', 'Created'], ['edit', 'Edits'], ['pdf', 'PDF downloads'], ['open', 'Opened'], ['delete', 'Deleted'], ['team', 'Team changes']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+    <select id="acD" class="mini" style="min-height:44px"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="0">All</option></select>
+    <button type="button" class="btn sm" id="acR">Refresh</button></div>
+    <div class="acsum" id="acS"></div><div id="acL" class="acl"><p class="note">Loading…</p></div>`, [['Close']], true);
+  const draw = () => {
+    const w = $('#acW').value, a = $('#acA').value, dd = +$('#acD').value, since = dd ? (dd === 1 ? new Date(new Date().setHours(0, 0, 0, 0)).getTime() : Date.now() - dd * 864e5) : 0;
+    const rows = actRows.filter(r => (!w || r.uid === w) && (!a || (a === 'team' ? ['member', 'role', 'assign', 'restore'].includes(r.action) : r.action === a)) && r.ts >= since);
+    const by = {}; rows.forEach(r => { const b2 = by[r.uid] ||= { name: r.name, n: 0, pdf: 0, edit: 0, packs: new Set() }; b2.n++; if (r.action === 'pdf') b2.pdf++; if (r.action === 'edit') b2.edit++; if (r.tpId) b2.packs.add(r.tpId); });
+    $('#acS').innerHTML = (w ? [team[w]].filter(Boolean) : ppl).filter(p => p.role !== 'removed').map(p => { const b2 = by[p.uid] || { n: 0, pdf: 0, edit: 0, packs: new Set() }; return `<div><b>${esc(p.name || p.email)}</b><span class="${online(p) ? 'on' : ''}">${ago(p.lastSeen)}</span><em>${b2.packs.size} tech packs · ${b2.edit} edits · ${b2.pdf} PDFs</em></div>`; }).join('');
+    let day = '';
+    $('#acL').innerHTML = rows.slice(0, 400).map(r => { const d = new Date(r.ts), dk = d.toDateString(), [lab, col] = ACTN[r.action] || [r.action, '#6c6c78']; const hd = dk !== day ? `<h4 class="subh">${dk === new Date().toDateString() ? 'Today' : d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</h4>` : ''; day = dk;
+      return `${hd}<div class="ar"><time>${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</time><b>${esc(r.name)}</b><span class="tagA" style="color:${col};border-color:${col}33;background:${col}12">${esc(lab)}</span>${r.tpName ? `<a href="#${esc(r.tpId)}" data-goto="${esc(r.tpId)}">${esc(r.tpName)}</a>` : ''}<span class="note">${esc(r.detail)}</span></div>`; }).join('') || '<p class="note">No activity for this filter.</p>';
+  };
+  const load = async () => { try { const sn = await ACOL().orderBy('ts', 'desc').limit(1000).get(); actRows = []; sn.forEach(d => actRows.push(d.data())); actRows.sort((x, y) => (y.ts || 0) - (x.ts || 0)); draw(); } catch (x) { $('#acL').innerHTML = `<p class="note">Could not load activity: ${esc(x.message)}</p>`; } };
+  ['#acW', '#acA', '#acD'].forEach(q => $(q).onchange = draw); $('#acR').onclick = load;
+  const prev = $('#dlg').onclick;
+  $('#dlg').onclick = e => { const g = e.target.closest('[data-goto]'); if (!g) return prev?.(e); e.preventDefault(); const t = packs[g.dataset.goto]; if (!t) return toast('That tech pack no longer exists'); closeModal(); flushEdits(); cur = fix(clean(t)); undo = []; last = JSON.stringify(cur); renderAll(); window.scrollTo(0, 0); };
+  load();
 }
 function askName(u) {
   return new Promise(res => {
@@ -748,14 +838,20 @@ function askName(u) {
 async function loadProfile(u) {
   const ref = UCOL().doc(u.uid);
   let d = await ref.get();
-  if (!d.exists) { const name = await askName(u); await ref.set({ email: u.email, name, role: 'executive', created: Date.now() }); d = await ref.get(); }
+  if (!d.exists) {
+    const inv = await ICOL().doc((u.email || '').toLowerCase()).get().catch(() => null);
+    if (!inv?.exists) throw Object.assign(new Error('noaccess'), { code: 'noaccess' });
+    const iv = inv.data(), name = iv.name || await askName(u);
+    await ref.set({ email: u.email, name, role: iv.role, created: Date.now() }); d = await ref.get();
+  }
   prof = d.data();
+  if (!['admin', 'executive'].includes(prof.role)) throw Object.assign(new Error('noaccess'), { code: 'noaccess' });
   if (prof.email !== u.email) ref.set({ email: u.email }, { merge: true }).catch(() => { });
 }
 function roleHead() {
   $('#who').innerHTML = `${esc(prof?.name || me?.email || '')} <span class="role${isAdmin() ? ' adm' : ''}">${isAdmin() ? 'Admin' : 'Executive'}</span>`;
   $('#who').title = me?.email || '';
-  $('#bTeam').hidden = !isAdmin(); $('#bSet').hidden = !isAdmin();
+  $('#bTeam').hidden = !isAdmin(); $('#bSet').hidden = !isAdmin(); $('#bAct').hidden = !isAdmin();
   $('#bLib').lastElementChild.textContent = isAdmin() ? 'All tech packs' : 'My tech packs';
 }
 function openSettings() {
@@ -801,11 +897,13 @@ function bind() {
   ed.addEventListener('input', e => {
     const el = e.target, k = el.dataset.k;
     if (!k || el.dataset.re) return;
+    noteEdit(SECN[k.split('.')[0]]);
     setP(cur, k, el.type === 'checkbox' ? el.checked : el.value);
     commit(false);
   });
   ed.addEventListener('change', e => {
     const el = e.target;
+    if (el.dataset.sizes || el.dataset.re || el.dataset.up) noteEdit(SECID[el.closest('.sec')?.id]);
     if (el.dataset.sizes) {
       const sz = [...new Set(el.value.split(',').map(s => s.trim()).filter(Boolean))];
       if (!sz.length) return renderEditor();
@@ -835,6 +933,7 @@ function bind() {
     const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); const sec = document.getElementById(g.dataset.go); if (sec) { toggleFold(sec, true); sec.scrollIntoView({ behavior: 'smooth' }); } return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     const a = b.dataset.a, i = +b.dataset.i, p = PR(cur.product), t = cur;
+    if (!['pdf', 'dup'].includes(a)) noteEdit(SECID[b.closest('.sec')?.id]);
     const blankSizes = () => Object.fromEntries(t.sizes.map(s => [s, '']));
     const arr = { meas: t.meas, brand: t.brand, bom: t.bom, qty: t.qty, revs: t.revs, xspec: t.xspec }[a];
     if (arr) { arr.splice(i, 1); return commit(true); }
@@ -865,7 +964,7 @@ function bind() {
     if (r === 2) startNew(b.dataset.p);
     if (r === 1) { snapUndo(); switchProduct(b.dataset.p); toast('Changed to ' + n); }
   });
-  $('#bPdf').onclick = exportPDF; $('#bLib').onclick = openLib; $('#bNew').onclick = openPicker; $('#bSet').onclick = openSettings; $('#bTeam').onclick = openTeam; $('#bUndo').onclick = doUndo;
+  $('#bPdf').onclick = exportPDF; $('#bLib').onclick = openLib; $('#bNew').onclick = openPicker; $('#bSet').onclick = openSettings; $('#bTeam').onclick = openTeam; $('#bAct').onclick = () => openActivity(); $('#bUndo').onclick = doUndo;
   $('#ovl').addEventListener('click', e => { if (e.target.id === 'ovl' && !busy) closeModal(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (!$('#menu').hidden) closeMenu(); else if (!$('#ovl').hidden && !busy) closeModal(); }
@@ -889,6 +988,7 @@ function closeMenu() { const m = $('#menu'); if (m && !m.hidden) { m.hidden = tr
 function scrollToCard(i) { setTimeout(() => document.querySelector(`.det[data-drop="det:${i}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }
 let target = null;
 async function putImg(tg, f) {
+  noteEdit(tg.startsWith('art') ? 'Artwork' : tg.startsWith('det') ? 'Details' : 'Colours & sketch');
   const [k, i] = tg.split(':');
   let r;
   try { r = await readImg(f, k === 'sk' ? 1100 : k === 'art' ? 900 : 800, k === 'art' ? 'image/png' : 'image/jpeg', k === 'art'); } catch (e) { return toast('Could not read that image'); }
@@ -945,17 +1045,27 @@ function start() {
     catch (x) { err.textContent = /password|credential|user-not-found/i.test(x.code || '') ? 'Incorrect email or password.' : (x.message || 'Could not sign in.'); }
     finally { $('#lgBtn').disabled = false; }
   };
-  $('#bOut').onclick = async () => { flush(); await auth.signOut(); location.hash = ''; };
+  let manual = false;
+  $('#lgForm').addEventListener('submit', () => { manual = true; }, true);
+  $('#bOut').onclick = async () => { flush(); flushEdits(); await new Promise(r => setTimeout(r, 20)); await Promise.race([logAct('logout'), new Promise(r => setTimeout(r, 1500))]); sessionStorage.removeItem('tp-in'); await auth.signOut(); location.hash = ''; };
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushEdits(); else heartbeat(); });
+  addEventListener('pagehide', flushEdits);
   auth.onAuthStateChanged(u => {
     me = u;
     if (u) {
       lg.hidden = true;
+      $('#noacc')?.remove();
       loadProfile(u).then(() => {
         roleHead(); listen();
-        profUnsub?.(); profUnsub = UCOL().doc(u.uid).onSnapshot(d => { const p = d.data(); if (p && p.role !== prof?.role) { prof = p; flush(); roleHead(); loaded = false; listen(); toast(isAdmin() ? 'You are now a tech pack admin' : 'Your role changed to executive'); } else if (p) { prof = p; roleHead(); } }, () => { });
-      }).catch(e => { $('#ed').innerHTML = `<p class="note" style="padding:30px">Could not load your profile: ${esc(e.message)}. Check that the Firebase rules are published.</p>`; });
+        if (manual || !sessionStorage.getItem('tp-in')) { logAct('login', null, manual ? 'Signed in' : 'Opened the app'); sessionStorage.setItem('tp-in', '1'); manual = false; }
+        heartbeat(); clearInterval(beatT); beatT = setInterval(heartbeat, 120000);
+        profUnsub?.(); profUnsub = UCOL().doc(u.uid).onSnapshot(d => { const p = d.data(); if (p && !['admin', 'executive'].includes(p.role)) { auth.signOut(); return; } if (p && p.role !== prof?.role) { prof = p; flush(); roleHead(); loaded = false; listen(); toast(isAdmin() ? 'You are now a tech pack admin' : 'Your role changed to executive'); } else if (p) { prof = p; roleHead(); } }, () => { });
+      }).catch(e => {
+        if (e.code === 'noaccess' || /permission/i.test(e.message)) { lg.hidden = false; $('#lgErr').innerHTML = `<span id="noacc">${esc(u.email)} isn't a member of Tech pack studio yet. Ask your tech pack admin to add you.</span>`; auth.signOut(); return; }
+        $('#ed').innerHTML = `<p class="note" style="padding:30px">Could not load your profile: ${esc(e.message)}. Check that the Firebase rules are published.</p>`;
+      });
     }
-    else { profUnsub?.(); profUnsub = null; unsub.forEach(f => f()); unsub = []; loaded = false; cur = null; prof = null; team = {}; packs = {}; lsSave(); lg.hidden = false; $('#ed').innerHTML = ''; $('#pages').innerHTML = ''; }
+    else { clearInterval(beatT); profUnsub?.(); profUnsub = null; unsub.forEach(f => f()); unsub = []; loaded = false; cur = null; prof = null; team = {}; packs = {}; lsSave(); lg.hidden = false; $('#ed').innerHTML = ''; $('#pages').innerHTML = ''; }
   });
 }
 start();

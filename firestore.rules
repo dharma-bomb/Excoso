@@ -58,49 +58,77 @@ service cloud.firestore {
       allow read, update, delete: if request.auth != null;
     }
 
-    // Tech pack studio (/techpack/). Every team member signs in with a
-    // Firebase Authentication account and gets a profile in techpack_users.
-    //   - Executives (the default role) can read and edit ONLY their own
-    //     tech packs (ownerUid == their uid).
-    //   - Tech pack admins (role == 'admin') can read and edit everyone's
-    //     tech packs, change roles, and edit the shared brand settings.
-    // Make the first admin by hand: Firestore → techpack_users → your user
-    // document → change the field "role" from executive to admin.
+    // Tech pack studio (/techpack/).
+    //   - Only people a tech pack admin has added can use it. An admin adds
+    //     them from the Team panel, which creates their profile directly or
+    //     an invite (techpack_invites/{email}) used at their first sign-in.
+    //   - Executives read and edit ONLY their own tech packs.
+    //   - Tech pack admins read and edit everyone's tech packs, manage
+    //     members and roles, see the activity log and edit brand settings.
+    //   - role 'removed' = access taken away.
+    // The very first admin is made by hand: Firestore → techpack_users →
+    // your document → set "role" to admin.
+    function tpProfile() {
+      return /databases/$(database)/documents/techpack_users/$(request.auth.uid);
+    }
+    function isTpMember() {
+      return request.auth != null && exists(tpProfile()) &&
+        get(tpProfile()).data.role in ['admin', 'executive'];
+    }
     function isTpAdmin() {
-      return request.auth != null &&
-        exists(/databases/$(database)/documents/techpack_users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/techpack_users/$(request.auth.uid)).data.role == 'admin';
+      return request.auth != null && exists(tpProfile()) &&
+        get(tpProfile()).data.role == 'admin';
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
     }
 
     match /techpacks/{techpackId} {
-      allow read: if request.auth != null &&
+      allow read: if isTpMember() &&
         (resource.data.ownerUid == request.auth.uid || isTpAdmin());
-      allow create: if request.auth != null &&
+      allow create: if isTpMember() &&
         (request.resource.data.ownerUid == request.auth.uid || isTpAdmin());
-      allow update: if request.auth != null &&
+      allow update: if isTpMember() &&
         ((resource.data.ownerUid == request.auth.uid &&
           request.resource.data.ownerUid == request.auth.uid) || isTpAdmin());
-      allow delete: if request.auth != null &&
+      allow delete: if isTpMember() &&
         (resource.data.ownerUid == request.auth.uid || isTpAdmin());
     }
 
     match /techpack_users/{userId} {
       allow read: if request.auth != null &&
         (request.auth.uid == userId || isTpAdmin());
-      // Anyone signing in for the first time creates their own profile,
-      // always as an executive.
-      allow create: if request.auth != null && request.auth.uid == userId &&
-        request.resource.data.role == 'executive';
-      // People can change their own name/email but never their own role;
-      // admins can change anyone's role.
+      // First sign-in: a person can create their own profile only if an
+      // admin invited their email, and only with the invited role.
+      allow create: if isTpAdmin() ||
+        (request.auth != null && request.auth.uid == userId &&
+         exists(/databases/$(database)/documents/techpack_invites/$(myEmail())) &&
+         request.resource.data.role ==
+           get(/databases/$(database)/documents/techpack_invites/$(myEmail())).data.role &&
+         request.resource.data.role in ['admin', 'executive']);
+      // People can update their own name / last-seen time, never their role.
       allow update: if isTpAdmin() ||
         (request.auth != null && request.auth.uid == userId &&
          request.resource.data.role == resource.data.role);
       allow delete: if isTpAdmin();
     }
 
+    match /techpack_invites/{email} {
+      allow read: if isTpAdmin() ||
+        (request.auth != null && myEmail() == email);
+      allow write: if isTpAdmin();
+    }
+
+    // Activity log: members add their own entries; only admins read them.
+    // Entries can never be edited or deleted from the app.
+    match /techpack_activity/{entryId} {
+      allow create: if isTpMember() && request.resource.data.uid == request.auth.uid;
+      allow read: if isTpAdmin();
+      allow update, delete: if false;
+    }
+
     match /techpack_settings/{docId} {
-      allow read: if request.auth != null;
+      allow read: if isTpMember();
       allow write: if isTpAdmin();
     }
 
