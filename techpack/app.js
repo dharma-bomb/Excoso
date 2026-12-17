@@ -41,14 +41,20 @@ function migrate() {
 
 /* ===== storage: Firebase (shared by the team) + this-device cache ===== */
 const LSK = 'excoso-techpack-v1';
-let me = null, unsub = [], cloudOk = true, loaded = false, libDraw = null;
+let me = null, prof = null, unsub = [], cloudOk = true, loaded = false, libDraw = null, team = {};
+const isAdmin = () => prof?.role === 'admin';
+const owner = () => ({ ownerUid: me.uid, ownerName: prof?.name || me.email, ownerEmail: me.email });
+const UCOL = () => db.collection('techpack_users');
 function lsLoad() { try { const d = JSON.parse(localStorage.getItem(LSK) || '{}'); packs = d.packs || {}; Object.assign(settings, d.settings || {}); } catch (e) { } migrate(); }
 function lsSave() { try { localStorage.setItem(LSK, JSON.stringify({ packs, settings })); } catch (e) { } }
 const COL = () => db.collection('techpacks');
 const clean = o => JSON.parse(JSON.stringify(o));
+let profUnsub = null;
 function listen() {
   unsub.forEach(u => u()); unsub = [];
-  unsub.push(COL().onSnapshot(snap => {
+  packs = {};
+  const q = isAdmin() ? COL() : COL().where('ownerUid', '==', me.uid);
+  unsub.push(q.onSnapshot(snap => {
     snap.docChanges().forEach(ch => {
       const id = ch.doc.id, x = ch.doc.data();
       if (ch.type === 'removed') { delete packs[id]; return; }
@@ -63,18 +69,20 @@ function listen() {
     if (!loaded) { loaded = true; firstLoad(); }
     libDraw?.(); status();
   }, e => { cloudOk = false; status(); toast('Could not load tech packs: ' + e.message); if (!loaded) { loaded = true; firstLoad(); } }));
+  if (isAdmin()) unsub.push(UCOL().onSnapshot(sn => { team = {}; sn.forEach(d => team[d.id] = { uid: d.id, ...d.data() }); libDraw?.(); teamDraw?.(); }, () => { }));
   unsub.push(db.collection('techpack_settings').doc('main').onSnapshot(d => { const x = d.data(); if (x && (x.at || 0) > (settings.at || 0)) { Object.assign(settings, x); lsSave(); brandHead(); if (loaded) schedulePreview(300); } }, () => { }));
 }
 let saveT = null, dirty = false;
 function save() { dirty = true; status(); clearTimeout(saveT); saveT = setTimeout(writeCur, 900); }
 function writeCur() {
   clearTimeout(saveT);
+  if (!cur.ownerUid) Object.assign(cur, owner());
   cur.updated = Date.now(); cur.updatedBy = me?.email || ''; delete cur.sample; packs[cur.id] = cur; lsSave();
   const id = cur.id; if (location.hash.slice(1) !== id) history.replaceState(null, '', '#' + id);
   COL().doc(id).set(clean(cur)).then(() => { cloudOk = true; if (cur.id === id) dirty = false; status(); })
     .catch(e => { cloudOk = false; dirty = false; status(); toast(/size|exceed|too large/i.test(e.message) ? 'Too large to save: remove some images' : 'Save failed: ' + e.message); });
 }
-function saveSettings() { settings.at = Date.now(); lsSave(); const s2 = clean(settings); db.collection('techpack_settings').doc('main').set(s2).catch(e => toast('Could not save brand settings: ' + e.message)); }
+function saveSettings() { if (!isAdmin()) return; settings.at = Date.now(); lsSave(); const s2 = clean(settings); db.collection('techpack_settings').doc('main').set(s2).catch(e => toast('Could not save brand settings: ' + e.message)); }
 const list = () => Object.values(packs).sort((a, b) => (b.updated || 0) - (a.updated || 0));
 function status() {
   const el = $('#status'); if (!el) return;
@@ -115,7 +123,7 @@ function productParts(p, unit, frac = settings.frac ?? true) {
   return { product: p.id, spec: Object.fromEntries(p.fields.map(f => [f.k, f.v])), xspec: [], sizes, base, unit, meas, bom: p.bom.map(b => ({ ...b, color: '', supplier: '', cost: '' })), cons: p.cons, pack: { ...p.pack } };
 }
 function nextNo() {
-  const y = new Date().getFullYear(), pre = (settings.prefix || 'TP') + '-' + y + '-';
+  const ini = (prof?.name || '').split(/\s+/).filter(Boolean).map(w => w[0]).join('').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3), y = new Date().getFullYear(), pre = (settings.prefix || 'TP') + '-' + y + '-' + (ini ? ini + '-' : '');
   const n = Object.values(packs).map(t => t.info?.tpNo || '').filter(s => s.startsWith(pre)).map(s => parseInt(s.slice(pre.length)) || 0);
   return pre + String((n.length ? Math.max(...n) : 0) + 1).padStart(3, '0');
 }
@@ -289,21 +297,22 @@ function renderEditor() {
   const letters = Object.fromEntries(dimsOf(t).map(d => [d.name, d.L]));
   const vw = views(t.product);
   let h = `<nav class="nav scroll" aria-label="Sections">${SECS.map(([a, b]) => `<a href="#${a}" data-go="${a}">${b}</a>`).join('')}</nav>`;
+  h += `<p class="tip">Fill the sections from top to bottom. <b>Click a section title</b> to fold it away.</p>`;
   if (t.sample) h += `<p class="note" style="margin:14px 0 0"><span class="tag">Sample content</span> A filled-in example. Edit it, or press New to start fresh.</p>`;
 
-  h += `<section class="sec" id="s-info"><h2>${esc(p.name)} tech pack</h2><p class="h">Basic details shown on every page header.</p><div class="g">
+  h += `<section class="sec" id="s-info"><h2>${esc(p.name)} tech pack</h2><p class="h">Basic details shown on <b>every page header</b> of the PDF.</p><div class="g">
     ${fld('info.tpNo', 'Tech pack no')}${fld('info.style', 'Style name', { ph: 'e.g. Pegasus crew tee' })}${fld('info.styleNo', 'Style / article no')}
     ${fld('info.client', 'Client / brand')}${fld('info.season', 'Season / event')}${fld('info.po', 'PO / order ref')}
     ${fld('info.date', 'Issue date', { t: 'date' })}${fld('info.delivery', 'Delivery date', { t: 'date' })}${fld('info.status', 'Status', { sel: STATUS })}
     ${fld('info.rev', 'Revision')}${fld('info.prepared', 'Prepared by')}${fld('info.merch', 'Merchandiser')}
     ${fld('info.vendor', 'Factory / vendor')}${fld('info.desc', 'Product description', { ta: 2, w: 1 })}</div></section>`;
 
-  h += `<section class="sec" id="s-spec"><h2>Product specs</h2><p class="h">Press ▾ for the options for a ${esc(p.name.toLowerCase())}, or type your own.</p><div class="g">
+  h += `<section class="sec" id="s-spec"><h2>Product specs</h2><p class="h">Press <b>▾</b> for ready options for a ${esc(p.name.toLowerCase())}, or type your own.</p><div class="g">
     ${p.fields.map(f => fld('spec.' + f.k, f.l, { opts: f.o })).join('')}</div>
     ${t.xspec.map((x, i) => `<div class="row" style="margin-top:10px"><div style="flex:1">${fld(`xspec.${i}.l`, 'Spec name')}</div><div style="flex:2">${fld(`xspec.${i}.v`, 'Value')}</div>${xb('xspec', i, 'Remove spec')}</div>`).join('')}
     <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addX">+ Add custom spec</button></div></section>`;
 
-  h += `<section class="sec" id="s-col"><h2>Colours & sketch</h2><p class="h">The flat sketch takes your colours. Upload your own sketch or photo to replace it.</p>
+  h += `<section class="sec" id="s-col"><h2>Colours & sketch</h2><p class="h">The flat sketch takes <b>your colours</b>. Upload your own sketch or photo to replace it.</p>
     <div class="g">
       <label class="f"><span>Main / body colour</span><div class="swr"><input type="color" data-k="col.body" id="k-col-body" value="${hex(t.col.body)}" aria-label="Body colour"><input data-k="col.bodyName" id="k-col-bodyName" value="${esc(t.col.bodyName)}" placeholder="Colour name"></div></label>
       ${fld('col.bodyPms', 'Pantone / colour code', { ph: 'e.g. 19-4027 TCX' })}
@@ -314,7 +323,7 @@ function renderEditor() {
     <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc" data-drop="sk:${v}"><div class="lbl">${vw[i]}</div><div class="skw" id="ske-${v}"></div>
       <div class="row" style="justify-content:center;margin-top:8px">${fileBtn('sk', v, t.img[v] ? 'Replace image' : 'Upload own')}${t.img[v] ? `<button type="button" class="btn sm dan" data-a="rmSk" data-i="${v}">Use auto sketch</button>` : ''}</div></div>`).join('')}</div></section>`;
 
-  h += `<section class="sec" id="s-meas"><h2>Measurements</h2><p class="h">Each lettered point is highlighted on the sketch with its ${esc(t.base)} value. Type inches as decimals or fractions (27 5/8).</p>
+  h += `<section class="sec" id="s-meas"><h2>Measurements</h2><p class="h">Each lettered point is highlighted on the sketch with its ${esc(t.base)} value. Type inches as decimals or fractions, like <b>27 5/8</b>.</p>
     <div class="g" style="margin-bottom:12px">${fld('unit', 'Unit', { sel: [['inch', 'Inch'], ['cm', 'Centimetre'], ['mm', 'Millimetre']], re: 1 })}
       ${U === 'inch' ? fld('frac', 'Show inches as', { sel: [['1', 'Fractions (27 5/8)'], ['', 'Decimals (27.63)']], re: 1 }) : ''}
       <label class="f"><span>Sizes (comma separated)</span><input id="k-sizes" data-sizes="1" value="${esc(sz.join(', '))}"></label>
@@ -327,7 +336,7 @@ function renderEditor() {
     <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addM">+ Add measurement</button>${sz.length > 1 ? '<button type="button" class="btn sm" data-a="grade">Auto-grade from base size</button>' : ''}<button type="button" class="btn sm ghost" data-a="resetM">Reset to defaults</button></div></section>`;
 
   const f = scaleF(t);
-  h += `<section class="sec" id="s-brand"><h2>Artwork & branding</h2><p class="h">Upload each design and give its print / embroidery size. It is drawn on the product at true scale${f ? '' : ' (approximate for this product)'}, with its size marked.</p>
+  h += `<section class="sec" id="s-brand"><h2>Artwork & branding</h2><p class="h">Upload each design and give its <b>width and height</b>. It is drawn on the product at true scale${f ? '' : ' (approximate for this product)'}, with its size marked.</p>
     <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc"><div class="lbl">${vw[i]}</div><div class="skw" id="ska-${v}"></div></div>`).join('')}</div>
     ${t.brand.map((b, i) => `<div class="card" data-drop="art:${i}"><h4><span class="num">${i + 1}</span>${esc(b.place === 'Other' ? (b.other || 'Other placement') : b.place)}${b.method ? ` · <span style="font-weight:500">${esc(b.method)}</span>` : ''}${xb('brand', i, 'Remove artwork')}</h4>
       <div class="up" style="margin-bottom:12px"><div class="th">${img(b.img) ? `<img src="${img(b.img)}" alt="">` : 'No artwork'}</div>${fileBtn('art', i, img(b.img) ? 'Replace artwork' : 'Upload artwork')}${img(b.img) ? `<button type="button" class="btn sm dan" data-a="rmArt" data-i="${i}">Remove</button>` : ''}<span class="note">Upload, drag in, or click this card and paste (Ctrl+V). White edges are trimmed.</span></div>
@@ -358,14 +367,14 @@ function renderEditor() {
       ${fld(`details.${i}.notes`, 'Notes — how it should look, size, stitches per inch…', { ta: 2, w: 1 })}</div></div>`).join('') || '<p class="note">No details yet. Use the buttons above.</p>'}
   </section>`;
 
-  h += `<section class="sec" id="s-bom"><h2>Bill of materials</h2><p class="h">Fabrics, trims, labels and packing items per piece.</p>
+  h += `<section class="sec" id="s-bom"><h2>Bill of materials</h2><p class="h">Fabrics, trims, labels and packing items <b>per piece</b>.</p>
     <div class="scroll"><table class="ed"><thead><tr><th>Item</th><th>Description</th><th>Colour</th><th>Supplier</th><th>Qty</th><th>Unit</th><th>Cost (${esc(t.cost.cur)})</th><th></th></tr></thead><tbody>
     ${t.bom.map((b, i) => `<tr>${cell(`bom.${i}.item`, '', 'Item')}${cell(`bom.${i}.desc`, 'pom', 'Description')}${cell(`bom.${i}.color`, '', 'Colour')}${cell(`bom.${i}.supplier`, '', 'Supplier')}${cell(`bom.${i}.qty`, 'n', 'Qty', 'decimal')}${cell(`bom.${i}.unit`, 'n', 'Unit')}${cell(`bom.${i}.cost`, 'n', 'Cost', 'decimal')}<td>${xb('bom', i, 'Remove item')}</td></tr>`).join('')}
     </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addBom">+ Add material</button></div></section>`;
 
-  h += `<section class="sec" id="s-cons"><h2>Construction & quality</h2><p class="h">One point per line. Each line becomes a numbered instruction.</p>${fld('cons', 'Construction details', { ta: 8, w: 1 })}</section>`;
+  h += `<section class="sec" id="s-cons"><h2>Construction & quality</h2><p class="h"><b>One point per line.</b> Each line becomes a numbered instruction.</p>${fld('cons', 'Construction details', { ta: 8, w: 1 })}</section>`;
 
-  h += `<section class="sec" id="s-pack"><h2>Labels & packaging</h2><p class="h">How each piece is labelled, packed and shipped.</p><div class="g">
+  h += `<section class="sec" id="s-pack"><h2>Labels & packaging</h2><p class="h">How each piece is <b>labelled, packed and shipped</b>.</p><div class="g">
     ${fld('pack.main', 'Main / brand label')}${fld('pack.size', 'Size label')}${fld('pack.care', 'Care label')}${fld('pack.tag', 'Hang tag')}
     ${fld('pack.poly', 'Individual packing')}${fld('pack.carton', 'Outer carton')}${fld('pack.per', 'Pieces per carton')}${fld('pack.note', 'Packing notes', { ta: 2, w: 1 })}</div></section>`;
 
@@ -375,13 +384,13 @@ function renderEditor() {
     <tr><td></td><td><b>Total</b></td>${sz.map((s, j) => `<td class="tot" data-qs="${j}"></td>`).join('')}<td class="tot" data-qall></td><td></td></tr>
     </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addQ">+ Add colourway</button></div></section>`;
 
-  h += `<section class="sec" id="s-cost"><h2>Costing</h2><p class="h">Materials come from the BOM, branding from each artwork. Keep it internal or include it in the PDF.</p><div class="g">
+  h += `<section class="sec" id="s-cost"><h2>Costing</h2><p class="h">Materials come from the BOM, branding from each artwork. <b>Internal by default</b>, tick the box to include it in the PDF.</p><div class="g">
     ${fld('cost.cur', 'Currency', { sel: ['₹', '$', '€', '£', 'AED'], re: 1 })}${fld('cost.cmt', 'Making / CMT per pc', { im: 'decimal' })}${fld('cost.pack', 'Packing per pc', { im: 'decimal' })}
     ${fld('cost.freight', 'Freight per pc', { im: 'decimal' })}${fld('cost.ovh', 'Overhead %', { im: 'decimal' })}${fld('cost.margin', 'Margin %', { im: 'decimal' })}
     <label class="f row w" style="flex-direction:row;align-items:center"><input type="checkbox" data-k="cost.show" id="k-cost-show"${t.cost.show ? ' checked' : ''}><span>Include costing in the PDF</span></label></div>
     <div class="calc" id="calc"></div></section>`;
 
-  h += `<section class="sec" id="s-notes"><h2>Notes & approval</h2><p class="h">Special instructions, sign-off names and revision history.</p><div class="g">
+  h += `<section class="sec" id="s-notes"><h2>Notes & approval</h2><p class="h">Special instructions, <b>sign-off names</b> and revision history.</p><div class="g">
     ${fld('notes', 'General notes / special instructions', { ta: 4, w: 1 })}
     ${fld('appr.prep', 'Prepared by (sign-off)')}${fld('appr.check', 'Checked by')}${fld('appr.client', 'Client approval')}</div>
     <h3 style="font-size:15px;margin:20px 0 6px">Revision history</h3>
@@ -391,8 +400,20 @@ function renderEditor() {
     <div class="row" style="margin-top:30px;padding-top:18px;border-top:1px solid var(--line)"><button type="button" class="btn pri" data-a="pdf">Download PDF</button><button type="button" class="btn" data-a="dup">Duplicate this tech pack</button></div></section>`;
 
   const ed = $('#ed'), y = window.scrollY;
-  ed.innerHTML = h; window.scrollTo(0, y);
-  refreshSketch(); updateCalc();
+  ed.innerHTML = h; applyFold(); window.scrollTo(0, y);
+  refreshSketch(); updateCalc(); watchNav();
+}
+
+/* ===== folding sections + active section in the menu ===== */
+const FK = 'excoso-techpack-fold';
+const folded = () => { try { return new Set(JSON.parse(localStorage.getItem(FK) || '[]')); } catch (e) { return new Set(); } };
+function applyFold() { const f = folded(); $$('#ed .sec').forEach(s => s.classList.toggle('col', f.has(s.id))); }
+function toggleFold(sec, open) { const f = folded(); const c = open === undefined ? !sec.classList.contains('col') : !open; sec.classList.toggle('col', c); c ? f.add(sec.id) : f.delete(sec.id); try { localStorage.setItem(FK, JSON.stringify([...f])); } catch (e) { } }
+let navObs = null;
+function watchNav() {
+  navObs?.disconnect();
+  navObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) $$('#ed .nav a').forEach(a => a.classList.toggle('on', a.dataset.go === e.target.id)); }), { rootMargin: '-140px 0px -65% 0px' });
+  $$('#ed .sec').forEach(s => navObs.observe(s));
 }
 
 /* ===== calc ===== */
@@ -661,20 +682,28 @@ function openPicker() {
   const d = $('#dlg'), prev = d.onclick;
   d.onclick = e => { const b = e.target.closest('[data-pick]'); if (!b) return prev?.(e); closeModal(); startNew(b.dataset.pick); };
 }
-function startNew(pid) { flush(); cur = newTP(pid); undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast(PR(pid).name + ' tech pack created'); }
+function startNew(pid) { flush(); cur = Object.assign(newTP(pid), owner()); cur.info.prepared = prof?.name || ''; undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast(PR(pid).name + ' tech pack created'); }
 function flush() { if (dirty) writeCur(); }
 
 function openLib() {
   flush();
   const draw = libDraw = (q = $('#libq')?.value || '') => { if (!$('#libl')) { libDraw = null; return; }
-    const l = list().filter(t => !q || JSON.stringify([t.info, PR(t.product).name]).toLowerCase().includes(q.toLowerCase()));
-    $('#libl').innerHTML = l.map(t => `<div class="li${t.id === cur.id ? ' cur' : ''}">${miniSk(t.product)}<div class="t"><b>${esc(t.info.style || 'Untitled')} · ${esc(PR(t.product).name)}</b><span>${esc(t.info.tpNo)}${t.info.client ? ' · ' + esc(t.info.client) : ''} · ${esc(t.info.status)} · edited ${new Date(t.updated).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${t.updatedBy ? ' by ' + esc(t.updatedBy.split('@')[0]) : ''}</span></div>
-      <button type="button" class="btn sm" data-open="${t.id}">Open</button><button type="button" class="btn sm ghost" data-dup="${t.id}">Copy</button><button type="button" class="x" data-del="${t.id}" aria-label="Delete">×</button></div>`).join('') || '<p class="note">No saved tech packs yet.</p>';
+    const who = $('#libw')?.value || '';
+    const l = list().filter(t => (!q || JSON.stringify([t.info, PR(t.product).name, t.ownerName]).toLowerCase().includes(q.toLowerCase())) && (!who || (who === '-' ? !t.ownerUid : t.ownerUid === who)));
+    const people = Object.values(team).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    const ownSel = t => isAdmin() ? `<select class="mini" data-own="${t.id}" aria-label="Owner">${t.ownerUid && !team[t.ownerUid] ? `<option value="${esc(t.ownerUid)}" selected>${esc(t.ownerName || 'Unknown')}</option>` : ''}${t.ownerUid ? '' : '<option value="" selected>Unassigned</option>'}${people.map(p => `<option value="${esc(p.uid)}"${p.uid === t.ownerUid ? ' selected' : ''}>${esc(p.name || p.email)}</option>`).join('')}</select>` : '';
+    $('#libl').innerHTML = l.map(t => `<div class="li${t.id === cur.id ? ' cur' : ''}">${miniSk(t.product)}<div class="t"><b>${esc(t.info.style || 'Untitled')} · ${esc(PR(t.product).name)}</b><span>${esc(t.info.tpNo)}${t.info.client ? ' · ' + esc(t.info.client) : ''} · ${esc(t.info.status)} · edited ${new Date(t.updated).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${t.updatedBy ? ' by ' + esc(t.updatedBy.split('@')[0]) : ''}</span>${isAdmin() ? `<span class="own">Owner: <b>${esc(t.ownerName || 'Unassigned')}</b></span>` : ''}</div>
+      ${ownSel(t)}<button type="button" class="btn sm" data-open="${t.id}">Open</button><button type="button" class="btn sm ghost" data-dup="${t.id}">Copy</button><button type="button" class="x" data-del="${t.id}" aria-label="Delete">×</button></div>`).join('') || '<p class="note">No saved tech packs yet.</p>';
   };
-  modal('My tech packs', `<div class="row" style="margin-bottom:12px"><input id="libq" placeholder="Search by style, client, number…" style="flex:1"><button type="button" class="btn sm" data-exp>Backup (JSON)</button><label class="btn sm file">Restore<input type="file" accept=".json,application/json" id="imp"></label></div><div class="lib" id="libl"></div>`, [['Close']], true);
+  const people = Object.values(team).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  modal(isAdmin() ? 'All tech packs' : 'My tech packs', `<div class="row" style="margin-bottom:12px"><input id="libq" placeholder="Search by style, client, number${isAdmin() ? ', employee' : ''}…" style="flex:1">${isAdmin() ? `<select id="libw" class="mini" style="min-height:44px" aria-label="Employee"><option value="">All employees</option>${people.map(p => `<option value="${esc(p.uid)}">${esc(p.name || p.email)}</option>`).join('')}<option value="-">Unassigned</option></select>` : ''}<button type="button" class="btn sm" data-exp>Backup (JSON)</button><label class="btn sm file">Restore<input type="file" accept=".json,application/json" id="imp"></label></div><div class="lib" id="libl"></div>`, [['Close']], true);
   draw('');
   $('#libq').oninput = e => draw(e.target.value);
-  $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); const arr = Array.isArray(d.packs) ? d.packs : Object.values(d.packs || {}); let n = 0; arr.forEach(t => { if (t?.id && t.product) { packs[t.id] = fix(t); packs[t.id].updated = Date.now(); packs[t.id].updatedBy = me?.email || ''; COL().doc(t.id).set(clean(packs[t.id])).catch(x => toast('Restore failed: ' + x.message)); n++; } }); lsSave(); draw(''); toast(`${n} tech pack${n === 1 ? '' : 's'} restored`); } catch (x) { toast('That file is not a tech pack backup'); } };
+  if ($('#libw')) $('#libw').onchange = () => draw();
+  $('#libl').onchange = e => { const sel = e.target.closest('[data-own]'); if (!sel) return; const p = team[sel.value], t = packs[sel.dataset.own]; if (!p || !t) return;
+    const o = { ownerUid: p.uid, ownerName: p.name || p.email, ownerEmail: p.email }; Object.assign(t, o); if (cur.id === t.id) Object.assign(cur, o);
+    COL().doc(t.id).set(o, { merge: true }).then(() => toast(`Assigned to ${o.ownerName}`), x => toast('Could not reassign: ' + x.message)); draw(); };
+  $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); const arr = Array.isArray(d.packs) ? d.packs : Object.values(d.packs || {}); let n = 0; arr.forEach(t => { if (t?.id && t.product) { packs[t.id] = fix(t); if (!isAdmin() || !t.ownerUid) Object.assign(packs[t.id], owner()); packs[t.id].updated = Date.now(); packs[t.id].updatedBy = me?.email || ''; COL().doc(t.id).set(clean(packs[t.id])).catch(x => toast('Restore failed: ' + x.message)); n++; } }); lsSave(); draw(''); toast(`${n} tech pack${n === 1 ? '' : 's'} restored`); } catch (x) { toast('That file is not a tech pack backup'); } };
   $('#dlg').onclick = async e => {
     if (e.target.closest('[data-m]')) { closeModal(); return; }
     const o = e.target.closest('[data-open]'), dp = e.target.closest('[data-dup]'), dl = e.target.closest('[data-del]'), ex = e.target.closest('[data-exp]');
@@ -691,8 +720,43 @@ function openLib() {
 function duplicate(src) {
   flush();
   const t = JSON.parse(JSON.stringify(src)); t.id = uid(); t.created = t.updated = Date.now(); delete t.sample;
-  t.info.tpNo = nextNo(); t.info.style = (t.info.style || 'Untitled') + ' (copy)'; t.info.date = today();
+  t.info.tpNo = nextNo(); t.info.style = (t.info.style || 'Untitled') + ' (copy)'; t.info.date = today(); Object.assign(t, owner());
   cur = fix(t); undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast('Copy created');
+}
+let teamDraw = null;
+function openTeam() {
+  const draw = teamDraw = () => {
+    const el = $('#teaml'); if (!el) { teamDraw = null; return; }
+    const cnt = uid => Object.values(packs).filter(t => t.ownerUid === uid).length;
+    el.innerHTML = Object.values(team).sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(p => `<div class="li"><div class="av">${esc((p.name || p.email || '?').trim()[0].toUpperCase())}</div><div class="t"><b>${esc(p.name || '—')}${p.uid === me.uid ? ' (you)' : ''}</b><span>${esc(p.email)} · ${cnt(p.uid)} tech pack${cnt(p.uid) === 1 ? '' : 's'}</span></div>
+      <select class="mini" data-role="${esc(p.uid)}"${p.uid === me.uid ? ' disabled title="You cannot change your own role"' : ''} aria-label="Role"><option value="executive"${p.role !== 'admin' ? ' selected' : ''}>Executive</option><option value="admin"${p.role === 'admin' ? ' selected' : ''}>Tech pack admin</option></select>
+      <button type="button" class="btn sm" data-see="${esc(p.uid)}">View work</button></div>`).join('') || '<p class="note">No one has signed in yet.</p>';
+  };
+  modal('Team', `<p><b class="hlt">Executives</b> see only their own tech packs. <b class="hlt">Tech pack admins</b> see everyone's work and manage roles. A person appears here after their first sign-in.</p><div class="lib" id="teaml"></div>`, [['Close']], true);
+  draw();
+  $('#teaml').onchange = e => { const s2 = e.target.closest('[data-role]'); if (!s2) return; UCOL().doc(s2.dataset.role).set({ role: s2.value }, { merge: true }).then(() => toast('Role updated'), x => toast('Could not update role: ' + x.message)); };
+  const prev = $('#dlg').onclick;
+  $('#dlg').onclick = e => { const v = e.target.closest('[data-see]'); if (!v) return prev?.(e); closeModal(); openLib(); const w = $('#libw'); if (w) { w.value = v.dataset.see; libDraw?.(); } };
+}
+function askName(u) {
+  return new Promise(res => {
+    modal('Welcome to Tech pack studio', `<p>What's your name? It shows on your tech packs and to your admin.</p><label class="f"><span>Your name</span><input id="pfName" value="${esc((u.email || '').split('@')[0])}" autocomplete="name"></label>`, [['Continue', 'pri']]).then(() => res(($('#pfName')?.value || '').trim() || u.email));
+    const i = $('#pfName'); i.focus(); i.select();
+    const d = $('#dlg'), prev = d.onclick; d.onclick = e => { if (e.target.closest('[data-m]')) { const v = $('#pfName').value.trim() || u.email; modal.res = null; closeModal(); res(v); } else prev?.(e); };
+  });
+}
+async function loadProfile(u) {
+  const ref = UCOL().doc(u.uid);
+  let d = await ref.get();
+  if (!d.exists) { const name = await askName(u); await ref.set({ email: u.email, name, role: 'executive', created: Date.now() }); d = await ref.get(); }
+  prof = d.data();
+  if (prof.email !== u.email) ref.set({ email: u.email }, { merge: true }).catch(() => { });
+}
+function roleHead() {
+  $('#who').innerHTML = `${esc(prof?.name || me?.email || '')} <span class="role${isAdmin() ? ' adm' : ''}">${isAdmin() ? 'Admin' : 'Executive'}</span>`;
+  $('#who').title = me?.email || '';
+  $('#bTeam').hidden = !isAdmin(); $('#bSet').hidden = !isAdmin();
+  $('#bLib').lastElementChild.textContent = isAdmin() ? 'All tech packs' : 'My tech packs';
 }
 function openSettings() {
   const s = settings, f = (k, l, o = '') => `<label class="f"><span>${l}</span><input data-s="${k}" value="${esc(s[k])}" ${o}></label>`, L = logoData();
@@ -767,7 +831,8 @@ function bind() {
   ed.addEventListener('click', e => {
     const pin = e.target.closest('[data-pin]');
     if (pin) { const i = +pin.dataset.pin, d = cur.details[i], sv = pin.querySelector('svg'); if (d && d.pv && sv) { const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(sv.getScreenCTM().inverse()); d.px = Math.round(q.x); d.py = Math.round(q.y); commit(false); } return; }
-    const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); document.getElementById(g.dataset.go)?.scrollIntoView({ behavior: 'smooth' }); return; }
+    const hd = e.target.closest('.sec > h2'); if (hd) { toggleFold(hd.parentElement); return; }
+    const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); const sec = document.getElementById(g.dataset.go); if (sec) { toggleFold(sec, true); sec.scrollIntoView({ behavior: 'smooth' }); } return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     const a = b.dataset.a, i = +b.dataset.i, p = PR(cur.product), t = cur;
     const blankSizes = () => Object.fromEntries(t.sizes.map(s => [s, '']));
@@ -800,7 +865,7 @@ function bind() {
     if (r === 2) startNew(b.dataset.p);
     if (r === 1) { snapUndo(); switchProduct(b.dataset.p); toast('Changed to ' + n); }
   });
-  $('#bPdf').onclick = exportPDF; $('#bLib').onclick = openLib; $('#bNew').onclick = openPicker; $('#bSet').onclick = openSettings; $('#bUndo').onclick = doUndo;
+  $('#bPdf').onclick = exportPDF; $('#bLib').onclick = openLib; $('#bNew').onclick = openPicker; $('#bSet').onclick = openSettings; $('#bTeam').onclick = openTeam; $('#bUndo').onclick = doUndo;
   $('#ovl').addEventListener('click', e => { if (e.target.id === 'ovl' && !busy) closeModal(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (!$('#menu').hidden) closeMenu(); else if (!$('#ovl').hidden && !busy) closeModal(); }
@@ -869,7 +934,7 @@ async function upload(el) {
 /* ===== boot ===== */
 function brandHead() { const L = logoData(), h = $('#hLogo'); if (L) { h.src = L; h.hidden = false; } else h.hidden = true; $('#coName').textContent = settings.company; }
 function renderAll() { if (!cur) return; if (!cur.sample && location.hash.slice(1) !== cur.id) history.replaceState(null, '', '#' + cur.id); renderBar(); renderEditor(); renderPreview(); status(); brandHead(); }
-function firstLoad() { const want = location.hash.slice(1), l = list(); cur = packs[want] ? fix(clean(packs[want])) : l.length ? fix(clean(l[0])) : sample(); last = JSON.stringify(cur); renderAll(); }
+function firstLoad() { const want = location.hash.slice(1), l = list(); cur = packs[want] ? fix(clean(packs[want])) : l.length ? fix(clean(l[0])) : Object.assign(sample(), owner(), { info: { ...sample().info, prepared: prof?.name || '' } }); last = JSON.stringify(cur); renderAll(); }
 function start() {
   lsLoad(); brandHead(); bind(); bindPaste();
   const lg = $('#login'), err = $('#lgErr');
@@ -883,8 +948,14 @@ function start() {
   $('#bOut').onclick = async () => { flush(); await auth.signOut(); location.hash = ''; };
   auth.onAuthStateChanged(u => {
     me = u;
-    if (u) { lg.hidden = true; $('#who').textContent = u.email; $('#who').title = 'Signed in as ' + u.email; listen(); }
-    else { unsub.forEach(f => f()); unsub = []; loaded = false; cur = null; lg.hidden = false; $('#ed').innerHTML = ''; $('#pages').innerHTML = ''; }
+    if (u) {
+      lg.hidden = true;
+      loadProfile(u).then(() => {
+        roleHead(); listen();
+        profUnsub?.(); profUnsub = UCOL().doc(u.uid).onSnapshot(d => { const p = d.data(); if (p && p.role !== prof?.role) { prof = p; flush(); roleHead(); loaded = false; listen(); toast(isAdmin() ? 'You are now a tech pack admin' : 'Your role changed to executive'); } else if (p) { prof = p; roleHead(); } }, () => { });
+      }).catch(e => { $('#ed').innerHTML = `<p class="note" style="padding:30px">Could not load your profile: ${esc(e.message)}. Check that the Firebase rules are published.</p>`; });
+    }
+    else { profUnsub?.(); profUnsub = null; unsub.forEach(f => f()); unsub = []; loaded = false; cur = null; prof = null; team = {}; packs = {}; lsSave(); lg.hidden = false; $('#ed').innerHTML = ''; $('#pages').innerHTML = ''; }
   });
 }
 start();

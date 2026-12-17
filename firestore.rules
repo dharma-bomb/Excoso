@@ -58,14 +58,50 @@ service cloud.firestore {
       allow read, update, delete: if request.auth != null;
     }
 
-    // Tech pack studio (/techpack/): shared by the whole team. Any signed-in
-    // team member (a user created in Firebase Authentication) can read and
-    // edit every tech pack and the shared brand settings. Not public.
-    match /techpacks/{techpackId} {
-      allow read, write: if request.auth != null;
+    // Tech pack studio (/techpack/). Every team member signs in with a
+    // Firebase Authentication account and gets a profile in techpack_users.
+    //   - Executives (the default role) can read and edit ONLY their own
+    //     tech packs (ownerUid == their uid).
+    //   - Tech pack admins (role == 'admin') can read and edit everyone's
+    //     tech packs, change roles, and edit the shared brand settings.
+    // Make the first admin by hand: Firestore → techpack_users → your user
+    // document → change the field "role" from executive to admin.
+    function isTpAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/techpack_users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/techpack_users/$(request.auth.uid)).data.role == 'admin';
     }
+
+    match /techpacks/{techpackId} {
+      allow read: if request.auth != null &&
+        (resource.data.ownerUid == request.auth.uid || isTpAdmin());
+      allow create: if request.auth != null &&
+        (request.resource.data.ownerUid == request.auth.uid || isTpAdmin());
+      allow update: if request.auth != null &&
+        ((resource.data.ownerUid == request.auth.uid &&
+          request.resource.data.ownerUid == request.auth.uid) || isTpAdmin());
+      allow delete: if request.auth != null &&
+        (resource.data.ownerUid == request.auth.uid || isTpAdmin());
+    }
+
+    match /techpack_users/{userId} {
+      allow read: if request.auth != null &&
+        (request.auth.uid == userId || isTpAdmin());
+      // Anyone signing in for the first time creates their own profile,
+      // always as an executive.
+      allow create: if request.auth != null && request.auth.uid == userId &&
+        request.resource.data.role == 'executive';
+      // People can change their own name/email but never their own role;
+      // admins can change anyone's role.
+      allow update: if isTpAdmin() ||
+        (request.auth != null && request.auth.uid == userId &&
+         request.resource.data.role == resource.data.role);
+      allow delete: if isTpAdmin();
+    }
+
     match /techpack_settings/{docId} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow write: if isTpAdmin();
     }
 
     // Deny everything else by default (no rule needed — Firestore already
