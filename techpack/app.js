@@ -42,6 +42,9 @@ function migrate() {
 /* ===== storage: Firebase (shared by the team) + this-device cache ===== */
 const LSK = 'excoso-techpack-v1';
 let me = null, prof = null, unsub = [], cloudOk = true, loaded = false, libDraw = null, team = {};
+// Permanent owner-admins: always let in as admin (must match OWNERS in firestore.rules)
+const OWNERS = ['dharman@expertcorporatesolutions.com'];
+const isOwner = () => !!me && OWNERS.includes((me.email || '').toLowerCase());
 const isAdmin = () => prof?.role === 'admin';
 const ACOL = () => db.collection('techpack_activity'), ICOL = () => db.collection('techpack_invites');
 const tpLabel = t => t ? `${t.info?.style || PR(t.product).name}${t.info?.tpNo ? ' · ' + t.info.tpNo : ''}` : '';
@@ -837,12 +840,17 @@ function askName(u) {
 }
 async function loadProfile(u) {
   const ref = UCOL().doc(u.uid);
-  let d = await ref.get();
+  const step = async (what, p) => { try { return await p; } catch (x) { throw Object.assign(new Error(`${what}: ${x.code || x.message}`), { code: x.code === 'permission-denied' ? 'denied' : x.code }); } };
+  let d = await step('Reading your profile', ref.get());
+  if (isOwner() && (!d.exists || d.data().role !== 'admin')) {
+    await step('Setting up owner profile', ref.set({ email: u.email, name: d.exists ? d.data().name || 'Dharman' : 'Dharman', role: 'admin', created: d.exists ? d.data().created || Date.now() : Date.now() }, { merge: true }));
+    d = await step('Reading your profile', ref.get());
+  }
   if (!d.exists) {
-    const inv = await ICOL().doc((u.email || '').toLowerCase()).get().catch(() => null);
+    const inv = await step('Checking your invite', ICOL().doc((u.email || '').toLowerCase()).get());
     if (!inv?.exists) throw Object.assign(new Error('noaccess'), { code: 'noaccess' });
     const iv = inv.data(), name = iv.name || await askName(u);
-    await ref.set({ email: u.email, name, role: iv.role, created: Date.now() }); d = await ref.get();
+    await step('Creating your profile', ref.set({ email: u.email, name, role: String(iv.role || '').toLowerCase().trim(), created: Date.now() })); d = await step('Reading your profile', ref.get());
   }
   prof = d.data();
   if (!['admin', 'executive'].includes(prof.role)) throw Object.assign(new Error('noaccess'), { code: 'noaccess' });
@@ -1061,7 +1069,10 @@ function start() {
         heartbeat(); clearInterval(beatT); beatT = setInterval(heartbeat, 120000);
         profUnsub?.(); profUnsub = UCOL().doc(u.uid).onSnapshot(d => { const p = d.data(); if (p && !['admin', 'executive'].includes(p.role)) { auth.signOut(); return; } if (p && p.role !== prof?.role) { prof = p; flush(); roleHead(); loaded = false; listen(); toast(isAdmin() ? 'You are now a tech pack admin' : 'Your role changed to executive'); } else if (p) { prof = p; roleHead(); } }, () => { });
       }).catch(e => {
-        if (e.code === 'noaccess' || /permission/i.test(e.message)) { lg.hidden = false; $('#lgErr').innerHTML = `<span id="noacc">${esc(u.email)} isn't a member of Tech pack studio yet. Ask your tech pack admin to add you.</span>`; auth.signOut(); return; }
+        console.error(e);
+        lg.hidden = false;
+        $('#lgErr').innerHTML = `<span id="noacc">${e.code === 'noaccess' ? `${esc(u.email)} isn't a member of Tech pack studio yet. Ask your tech pack admin to add you.` : `Couldn't sign you in. ${esc(e.message)}. Send this message to your admin.`}</span>`;
+        auth.signOut(); return;
         $('#ed').innerHTML = `<p class="note" style="padding:30px">Could not load your profile: ${esc(e.message)}. Check that the Firebase rules are published.</p>`;
       });
     }
