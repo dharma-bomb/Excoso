@@ -71,13 +71,18 @@ service cloud.firestore {
     function tpProfile() {
       return /databases/$(database)/documents/techpack_users/$(request.auth.uid);
     }
+    // Permanent owner-admins (must match OWNERS in techpack/app.js).
+    function isTpOwner() {
+      return request.auth != null && request.auth.token.email != null &&
+        request.auth.token.email.lower() in ['dharman@expertcorporatesolutions.com'];
+    }
     function isTpMember() {
-      return request.auth != null && exists(tpProfile()) &&
-        get(tpProfile()).data.role in ['admin', 'executive'];
+      return isTpOwner() || (request.auth != null && exists(tpProfile()) &&
+        get(tpProfile()).data.role in ['admin', 'executive']);
     }
     function isTpAdmin() {
-      return request.auth != null && exists(tpProfile()) &&
-        get(tpProfile()).data.role == 'admin';
+      return isTpOwner() || (request.auth != null && exists(tpProfile()) &&
+        get(tpProfile()).data.role == 'admin');
     }
     function myEmail() {
       return request.auth.token.email.lower();
