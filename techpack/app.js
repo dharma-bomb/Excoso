@@ -1,0 +1,891 @@
+{
+/* ===== helpers ===== */
+const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmtD = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? `${m[3]} ${MON[m[2] - 1]} ${m[1]}` : String(s || ''); };
+const num = v => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return isFinite(n) ? n : 0; };
+const PR = id => PRODUCTS.find(p => p.id === id) || PRODUCTS[0];
+const hex = v => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v || '') ? v : '#ffffff';
+const img = v => typeof v === 'string' && (/^data:image\/(png|jpe?g);base64,/i.test(v) || /^https:\/\/res\.cloudinary\.com\/[\w\-./%]+$/.test(v)) ? v : '';
+const VIEWS = { paperbag: ['Front view', 'Side (gusset) view'], umbrella: ['Open view', 'Closed view'], duffel: ['Front view', 'End view'], lanyard: ['Front', 'Reverse'], mug: ['Front (handle right)', 'Back (handle left)'], diary: ['Front cover', 'Back cover'] };
+const views = id => VIEWS[id] || ['Front view', 'Back view'];
+const LET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/* measurement values: decimals or fractions like 27 5/8 */
+const parseM = v => { const s = String(v ?? '').trim(); const m = /^(\d+(?:\.\d+)?)?\s*[- ]?\s*(\d+)\/(\d+)$/.exec(s); if (m && +m[3]) return (m[1] ? +m[1] : 0) + m[2] / m[3]; const n = parseFloat(s.replace(/,/g, '')); return isFinite(n) ? n : NaN; };
+const r8 = n => Math.round(n * 8) / 8, r1 = n => Math.round(n * 10) / 10;
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+function fmtM(v, u, frac) {
+  const n = parseM(v); if (!isFinite(n)) return String(v ?? '');
+  if (u === 'inch' && frac) { let w = Math.floor(n + 1e-9), e = Math.round((n - w) * 8); if (e === 8) { w++; e = 0; } if (!e) return String(w); const g = gcd(e, 8); return (w ? w + ' ' : '') + `${e / g}/${8 / g}`; }
+  return String(Math.round(n * 100) / 100);
+}
+const stor = (n, u, frac) => u === 'inch' ? (frac ? fmtM(r8(n), 'inch', true) : String(r8(n))) : String(r1(n));
+const uSym = u => u === 'inch' ? '"' : ' ' + u;
+const conv = (v, from, to, frac) => { const f = { cm: 1, inch: 2.54, mm: 0.1 }; const n = parseM(v); if (!isFinite(n) || from === to) return v; return stor(n * f[from] / f[to], to, frac); };
+
+/* ===== settings (brand) ===== */
+const DEF_SET = { company: 'Excoso', tagline: 'Wear your code', addr: '', phone: '', email: '', web: 'excoso.in', logo: '', prefix: 'EXC', unit: 'inch', frac: true, at: 0, v: 2 };
+let settings = { ...DEF_SET }, packs = {}, cur = null;
+const logoData = () => settings.logo === 'none' ? '' : img(settings.logo) || DEFAULT_LOGO;
+function migrate() {
+  if ((settings.v || 0) >= 2) return;
+  if (/expert/i.test(settings.company || '') || !settings.company) Object.assign(settings, { company: 'Excoso', tagline: 'Wear your code', addr: '', phone: '', email: '', web: 'excoso.in', prefix: 'EXC' });
+  if (!img(settings.logo)) settings.logo = '';
+  Object.assign(settings, { unit: settings.unit || 'inch', frac: settings.frac ?? true, v: 2 });
+}
+
+/* ===== storage: Firebase (shared by the team) + this-device cache ===== */
+const LSK = 'excoso-techpack-v1';
+let me = null, unsub = [], cloudOk = true, loaded = false, libDraw = null;
+function lsLoad() { try { const d = JSON.parse(localStorage.getItem(LSK) || '{}'); packs = d.packs || {}; Object.assign(settings, d.settings || {}); } catch (e) { } migrate(); }
+function lsSave() { try { localStorage.setItem(LSK, JSON.stringify({ packs, settings })); } catch (e) { } }
+const COL = () => db.collection('techpacks');
+const clean = o => JSON.parse(JSON.stringify(o));
+function listen() {
+  unsub.forEach(u => u()); unsub = [];
+  unsub.push(COL().onSnapshot(snap => {
+    snap.docChanges().forEach(ch => {
+      const id = ch.doc.id, x = ch.doc.data();
+      if (ch.type === 'removed') { delete packs[id]; return; }
+      if (!x?.id) return;
+      packs[id] = x;
+      if (loaded && cur && cur.id === id && (x.updated || 0) > (cur.updated || 0) && x.updatedBy !== me?.email) {
+        if (dirty) toast(`${x.updatedBy || 'A teammate'} is also editing this tech pack`);
+        else { cur = fix(clean(x)); last = JSON.stringify(cur); renderAll(); toast(`Updated by ${x.updatedBy || 'a teammate'}`); }
+      }
+    });
+    lsSave(); cloudOk = true;
+    if (!loaded) { loaded = true; firstLoad(); }
+    libDraw?.(); status();
+  }, e => { cloudOk = false; status(); toast('Could not load tech packs: ' + e.message); if (!loaded) { loaded = true; firstLoad(); } }));
+  unsub.push(db.collection('techpack_settings').doc('main').onSnapshot(d => { const x = d.data(); if (x && (x.at || 0) > (settings.at || 0)) { Object.assign(settings, x); lsSave(); brandHead(); if (loaded) schedulePreview(300); } }, () => { }));
+}
+let saveT = null, dirty = false;
+function save() { dirty = true; status(); clearTimeout(saveT); saveT = setTimeout(writeCur, 900); }
+function writeCur() {
+  clearTimeout(saveT);
+  cur.updated = Date.now(); cur.updatedBy = me?.email || ''; delete cur.sample; packs[cur.id] = cur; lsSave();
+  const id = cur.id; if (location.hash.slice(1) !== id) history.replaceState(null, '', '#' + id);
+  COL().doc(id).set(clean(cur)).then(() => { cloudOk = true; if (cur.id === id) dirty = false; status(); })
+    .catch(e => { cloudOk = false; dirty = false; status(); toast(/size|exceed|too large/i.test(e.message) ? 'Too large to save: remove some images' : 'Save failed: ' + e.message); });
+}
+function saveSettings() { settings.at = Date.now(); lsSave(); const s2 = clean(settings); db.collection('techpack_settings').doc('main').set(s2).catch(e => toast('Could not save brand settings: ' + e.message)); }
+const list = () => Object.values(packs).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+function status() {
+  const el = $('#status'); if (!el) return;
+  el.innerHTML = dirty ? 'Saving…' : cur?.sample ? '<span class="tag">Sample — edit to start</span>' : cloudOk ? '<b>✓</b> Saved for the team' : '<span style="color:#b42318">Not saved — check your connection</span>';
+}
+function delPack(id) { delete packs[id]; lsSave(); COL().doc(id).delete().catch(e => toast('Delete failed: ' + e.message)); }
+function downloadBlob(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+
+/* ===== images: Cloudinary upload + data cache for the PDF ===== */
+const IMGC = {};
+async function toCloud(dataUrl, sub) {
+  if (typeof CLOUDINARY_CONFIG === 'undefined' || !CLOUDINARY_CONFIG.cloudName || CLOUDINARY_CONFIG.cloudName === 'YOUR_CLOUD_NAME') return dataUrl;
+  const blob = await (await fetch(dataUrl)).blob(), fd = new FormData();
+  fd.append('file', blob, 'image.' + (blob.type.includes('png') ? 'png' : 'jpg'));
+  fd.append('upload_preset', CLOUDINARY_CONFIG.uploadPreset);
+  fd.append('folder', [CLOUDINARY_CONFIG.folderRoot, 'techpacks', sub].filter(Boolean).join('/'));
+  const r = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CONFIG.cloudName}/image/upload`, { method: 'POST', body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.secure_url) throw new Error(j?.error?.message || 'Image upload failed');
+  IMGC[j.secure_url] = dataUrl; return j.secure_url;
+}
+function toData(url) {
+  return new Promise(res => {
+    if (IMGC[url]) return res(IMGC[url]);
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { try { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d'), png = /\.png(\?|$)/i.test(url); if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } g.drawImage(im, 0, 0); IMGC[url] = c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.9); } catch (e) { } res(IMGC[url]); };
+    im.onerror = () => res(null); im.src = url;
+  });
+}
+const preload = t => Promise.all([settings.logo, t.img.f, t.img.b, ...t.brand.map(b => b.img), ...t.details.map(d => d.img)].filter(u => typeof u === 'string' && u.startsWith('https://')).map(toData));
+
+/* ===== model ===== */
+function productParts(p, unit, frac = settings.frac ?? true) {
+  const sizes = [...p.sizes], base = p.base || (sizes.includes('M') ? 'M' : sizes[0]), bi = Math.max(0, sizes.indexOf(base));
+  const cv = (x, nc) => unit === 'inch' && !nc ? r8(x / 2.54) : unit === 'mm' && !nc ? r1(x * 10) : r1(x);
+  const st = (n, nc) => nc ? String(n) : stor(n, unit, frac);
+  const meas = p.poms.map(x => { const nc = NOCONV.test(x.n), m = cv(x.m, nc), g = cv(x.g, nc); return { n: x.n, t: st(cv(x.t, nc) || (unit === 'inch' && x.t ? 0.125 : x.t), nc), g: st(g, nc), v: Object.fromEntries(sizes.map((s, i) => [s, st(sizes.length === 1 ? m : m + (i - bi) * g, nc)])) }; });
+  return { product: p.id, spec: Object.fromEntries(p.fields.map(f => [f.k, f.v])), xspec: [], sizes, base, unit, meas, bom: p.bom.map(b => ({ ...b, color: '', supplier: '', cost: '' })), cons: p.cons, pack: { ...p.pack } };
+}
+function nextNo() {
+  const y = new Date().getFullYear(), pre = (settings.prefix || 'TP') + '-' + y + '-';
+  const n = Object.values(packs).map(t => t.info?.tpNo || '').filter(s => s.startsWith(pre)).map(s => parseInt(s.slice(pre.length)) || 0);
+  return pre + String((n.length ? Math.max(...n) : 0) + 1).padStart(3, '0');
+}
+function newDet(t, cat) {
+  const pr = DPRE[cat] || DPRE.Other, src = pr[0].map(k => getP(t, k)).find(v => v);
+  const d = { cat, title: '', spec: src || pr[1] || '', loc: pr[2] || '', hex: '#ffffff', colName: '', notes: '', img: '', pv: '', px: null, py: null };
+  if (cat === 'Fabric' && t.spec.gsm) d.spec += ', ' + t.spec.gsm + ' GSM';
+  if (['Tipping', 'Neckline', 'Collar design', 'Cuff / hem'].includes(cat)) { d.hex = hex(t.col.acc); d.colName = t.col.accName || ''; }
+  if (['Fabric', 'Texture / finish'].includes(cat)) { d.hex = hex(t.col.body); d.colName = t.col.bodyName || ''; }
+  if (pr[3] && TOPSET.includes(t.product)) [d.pv, d.px, d.py] = pr[3];
+  return d;
+}
+const newBrand = (place, method) => ({ place, other: '', method, w: '', h: '', dx: '', dy: '', pos: '', colors: '', cols: [], pms: '', notes: '', img: '', iw: 0, ih: 0, cost: '' });
+function newTP(pid) {
+  const p = PR(pid), pp = productParts(p, settings.unit || 'inch');
+  return {
+    id: uid(), created: Date.now(), updated: Date.now(), ...pp,
+    info: { tpNo: nextNo(), style: '', styleNo: '', client: '', season: '', po: '', date: today(), delivery: '', rev: 'R0', status: 'Draft', prepared: '', merch: '', vendor: '', desc: '' },
+    col: { body: '#ffffff', bodyName: 'White', bodyPms: '', acc: '#12304e', accName: 'Navy', accPms: '', alt: false },
+    img: { f: '', b: '' }, frac: settings.frac ?? true, dual: false, brand: [], details: [],
+    qty: [{ name: 'White', hex: '#ffffff', q: Object.fromEntries(pp.sizes.map(s => [s, ''])) }],
+    cost: { cmt: '', pack: '', freight: '', ovh: '10', margin: '20', cur: '₹', show: false },
+    notes: '', appr: { prep: '', check: '', client: '' }, revs: [{ r: 'R0', date: today(), desc: 'First issue' }]
+  };
+}
+function sample() {
+  const t = newTP('tee');
+  Object.assign(t.info, { style: 'Pegasus crew tee', styleNo: 'EXC-TS-101', client: 'Northwind Systems', season: 'Annual day 2027', po: 'PO-4471', prepared: 'Prabu M', merch: 'Sales team', vendor: 'Tiruppur unit 2', status: 'Sampling', desc: 'Unisex crew neck tee with embroidered left-chest logo and screen-printed back.' });
+  Object.assign(t.col, { body: '#ffffff', bodyName: 'Optic white', bodyPms: '11-0601 TCX', acc: '#12304e', accName: 'Navy rib', accPms: '19-4027 TCX' });
+  const L = DEFAULT_LOGO;
+  t.brand = [
+    { ...newBrand('Left chest', 'Embroidery'), w: '3', h: '3', pos: '7" below HPS, 4" from centre front', colors: '1', cols: [{ hex: '#12304e', name: 'Navy — Madeira 1167' }], notes: 'Flat embroidery, approx. 8,000 stitches', img: L, iw: 543, ih: 560, cost: '18' },
+    { ...newBrand('Back centre', 'Screen print'), w: '10', h: '10 3/8', dy: '0.5', pos: '4" below back neck seam, centred', colors: '1', cols: [{ hex: '#12304e', name: 'Navy — PMS 289 C' }], notes: 'Soft-hand plastisol, 1 flash', img: L, iw: 543, ih: 560, cost: '14' }
+  ];
+  t.details = ['Fabric', 'Neckline', 'Stitch type', 'Main label', 'Size label'].map(c => newDet(t, c));
+  t.details[1].notes = 'Rib must lie flat, no puckering at shoulder join. Neck stretch min 62 cm.';
+  t.qty = [{ name: 'Optic white', hex: '#ffffff', q: { XS: '10', S: '40', M: '80', L: '90', XL: '50', '2XL': '20', '3XL': '10' } }];
+  t.bom.forEach((b, i) => b.cost = ['72', '6', '2', '4', '1', '1', '3', '1.5'][i] || '');
+  t.cost = { cmt: '28', pack: '4', freight: '6', ovh: '10', margin: '20', cur: '₹', show: false };
+  t.sample = true;
+  return t;
+}
+function fix(t) {
+  const d = newTP(t.product || 'tee');
+  for (const k of Object.keys(d)) if (t[k] == null) t[k] = d[k];
+  for (const k of ['info', 'col', 'img', 'cost', 'appr', 'pack']) t[k] = { ...d[k], ...t[k] };
+  if (!t.unit) t.unit = 'cm';
+  t.brand = t.brand.map(b => ({ ...newBrand(b.place, b.method), ...b, cols: Array.isArray(b.cols) ? b.cols : [] }));
+  t.details = (Array.isArray(t.details) ? t.details : []).map(d => ({ ...newDet(t, d.cat || 'Other'), pv: '', px: null, py: null, ...d }));
+  return t;
+}
+function switchProduct(pid) {
+  const p = PR(pid), pp = productParts(p, cur.unit || 'inch', cur.frac);
+  Object.assign(cur, pp);
+  cur.qty.forEach(q => q.q = Object.fromEntries(pp.sizes.map(s => [s, q.q?.[s] ?? ''])));
+  cur.brand.forEach(b => { if (!p.place[b.place] && b.place !== 'Other') { b.other = b.place; b.place = 'Other'; } });
+  cur.img = { f: '', b: '' };
+  commit(true);
+}
+
+/* ===== undo ===== */
+let undo = [], last = '', undoT = null;
+function snapUndo() { const s = JSON.stringify(cur); if (s !== last) { if (last) undo.push(last); if (undo.length > 40) undo.shift(); last = s; } }
+function doUndo() { clearTimeout(undoT); snapUndo(); if (!undo.length) return toast('Nothing to undo'); const s = undo.pop(); last = s; cur = JSON.parse(s); renderAll(); save(); toast('Undone'); }
+
+/* ===== change pipeline ===== */
+let pvT = null;
+function commit(full) {
+  if (full) renderEditor(); else refreshSketch();
+  clearTimeout(undoT); undoT = setTimeout(snapUndo, 600);
+  schedulePreview(full ? 60 : 700);
+  updateCalc(); save(); renderBar();
+}
+const schedulePreview = ms => { clearTimeout(pvT); pvT = setTimeout(renderPreview, ms); };
+function setP(o, path, v) { const k = path.split('.'); let x = o; for (let i = 0; i < k.length - 1; i++) { if (x[k[i]] == null) x[k[i]] = {}; x = x[k[i]]; } x[k.at(-1)] = v; }
+function getP(o, path) { return path.split('.').reduce((x, k) => x?.[k], o); }
+
+/* ===== sketch geometry: callouts, true-scale artwork ===== */
+const VB = [-22, -22, 344, 370], VBD = [6, -8, 288, 326];
+function dimsOf(t) {
+  const p = PR(t.product), D = DIMS[t.product]; if (!D) return [];
+  return D.d.map((d, i) => ({ L: LET[i], name: p.poms[d[0]]?.n, view: d[1], c: d.slice(2) })).filter(d => d.name);
+}
+const rowOf = (t, name) => t.meas.find(m => m.n === name);
+const baseV = (t, row) => row?.v?.[t.base] ?? row?.v?.[t.sizes[0]];
+function scaleF(t) { const D = DIMS[t.product]; if (!D?.s) return 0; const v = parseM(baseV(t, rowOf(t, PR(t.product).poms[D.s[0]]?.n))); return v > 0 ? D.s[1] / v : 0; }
+function artBoxes(t, view) {
+  const p = PR(t.product), f = scaleF(t), out = [];
+  t.brand.forEach((b, i) => {
+    const pl = p.place[b.place]; if (!pl || pl[0] !== view) return;
+    const W = parseM(b.w), H = parseM(b.h);
+    let w = f && W > 0 ? W * f : pl[3];
+    let h = f && H > 0 ? H * f : (b.iw && b.ih ? w * b.ih / b.iw : w * 0.7);
+    if (!(f && W > 0) && f && H > 0 && b.iw) w = h * b.iw / b.ih;
+    const cx = pl[1] + (f ? (parseM(b.dx) || 0) * f : 0), cy = pl[2] + (f ? (parseM(b.dy) || 0) * f : 0);
+    out.push({ i, b, x: cx - w / 2, y: cy - h / 2, w, h });
+  });
+  return out;
+}
+const DC = '#d9480f', NV = '#12304e';
+function arrow(x1, y1, x2, y2, col, sw = 1) {
+  const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, a = 5.5, b = 2.6;
+  const head = (x, y, s) => `<polygon points="${x},${y} ${x - s * ux * a - uy * b},${y - s * uy * a + ux * b} ${x - s * ux * a + uy * b},${y - s * uy * a - ux * b}" fill="${col}"/>`;
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${sw}"/>${head(x2, y2, 1)}${head(x1, y1, -1)}`;
+}
+function pill(x, y, txt, col, fs = 8.5) {
+  const w = txt.length * fs * 0.56 + 9, h = fs + 6;
+  return `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="#fff" stroke="${col}" stroke-width="1"/><text x="${x}" y="${y + fs * 0.35}" font-family="helvetica" font-size="${fs}" font-weight="bold" fill="${col}" text-anchor="middle">${esc(txt)}</text>`;
+}
+function sketchSVG(t, view, o = {}) {
+  const p = PR(t.product);
+  let s = p.sk(hex(t.col.body), hex(t.col.acc), view === 'b', t).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+  if (o.art) for (const a of artBoxes(t, view)) {
+    const im = img(a.b.img);
+    if (im && !o.pdf) s += `<image href="${im}" x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" preserveAspectRatio="xMidYMid meet"/>`;
+    if (!im) s += `<rect x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" fill="${DC}" fill-opacity=".08" stroke="${DC}" stroke-width=".9" stroke-dasharray="3 2"/>`;
+    if (o.artDims && parseM(a.b.w) > 0) s += arrow(a.x, a.y - 5, a.x + a.w, a.y - 5, DC, .7) + `<text x="${a.x + a.w / 2}" y="${a.y - 8}" font-family="helvetica" font-size="7" font-weight="bold" fill="${DC}" text-anchor="middle">${esc(fmtM(a.b.w, t.unit, t.frac) + uSym(t.unit))}</text>`;
+    if (o.artDims && parseM(a.b.h) > 0) s += arrow(a.x + a.w + 5, a.y, a.x + a.w + 5, a.y + a.h, DC, .7) + `<text x="${a.x + a.w + 8}" y="${a.y + a.h / 2 + 2.5}" font-family="helvetica" font-size="7" font-weight="bold" fill="${DC}">${esc(fmtM(a.b.h, t.unit, t.frac) + uSym(t.unit))}</text>`;
+    s += `<circle cx="${a.x - 2}" cy="${a.y - 2}" r="5.5" fill="${NV}"/><text x="${a.x - 2}" y="${a.y + 1}" font-family="helvetica" font-size="7.5" font-weight="bold" fill="#fff" text-anchor="middle">${a.i + 1}</text>`;
+  }
+  if (o.pins) t.details.forEach((d, i) => {
+    if (d.pv !== view || !isFinite(d.px) || d.px == null) return;
+    const on = o.hi === i;
+    s += `<circle cx="${d.px}" cy="${d.py}" r="${on ? 9 : 7.5}" fill="${on ? DC : '#fff'}" stroke="${DC}" stroke-width="1.3"/><text x="${d.px}" y="${d.py + 2.3}" font-family="helvetica" font-size="${on ? 7 : 6.3}" font-weight="bold" fill="${on ? '#fff' : DC}" text-anchor="middle">D${i + 1}</text>`;
+  });
+  if (o.dims) for (const d of dimsOf(t)) {
+    if (d.view !== view) continue;
+    const [x1, y1, x2, y2] = d.c, v = baseV(t, rowOf(t, d.name));
+    s += arrow(x1, y1, x2, y2, DC, 1.1) + pill((x1 + x2) / 2, (y1 + y2) / 2, `${d.L}  ${v !== undefined && v !== '' ? fmtM(v, t.unit, t.frac) + uSym(t.unit) : ''}`.trim(), DC);
+  }
+  const vb = o.dims ? VB : VBD;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}"${o.pdf ? '' : ` width="${vb[2]}" height="${vb[3]}"`}>${s}</svg>`;
+}
+function sketchBox(t, v, o) { const own = img(t.img[v]); return own ? `<img src="${own}" alt="" style="max-width:100%;max-height:340px">` : sketchSVG(t, v, o); }
+function refreshSketch() {
+  for (const v of ['f', 'b']) {
+    const a = $('#ske-' + v); if (a) a.innerHTML = sketchBox(cur, v, { art: 1, artDims: 1, pins: 1 });
+    const b = $('#ska-' + v); if (b) b.innerHTML = sketchBox(cur, v, { art: 1, artDims: 1 });
+    const c = $('#skm-' + v); if (c) c.innerHTML = sketchBox(cur, v, { dims: 1 });
+  }
+  cur.details.forEach((d, i) => { const e = $('#skp-' + i); if (e) e.innerHTML = d.pv ? sketchSVG(cur, d.pv, { pins: 1, hi: i }) : '<p class="note" style="padding:30px 8px;text-align:center">Choose Front or Back, then click the sketch to pin this detail.</p>'; });
+}
+
+/* ===== UI bits ===== */
+const id = k => 'k-' + k.replace(/[^\w]/g, '-');
+function fld(k, l, o = {}) {
+  const v = getP(cur, k) ?? '';
+  let c;
+  if (o.ta) c = `<textarea id="${id(k)}" data-k="${k}" rows="${o.ta}" placeholder="${esc(o.ph || '')}">${esc(v)}</textarea>`;
+  else if (o.sel) c = `<select id="${id(k)}" data-k="${k}"${o.re ? ' data-re="1"' : ''}>${o.sel.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(val)}"${val == v ? ' selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+  else {
+    const i = `<input id="${id(k)}" data-k="${k}" type="${o.t || 'text'}" value="${esc(v)}" placeholder="${esc(o.ph || '')}"${o.im ? ` inputmode="${o.im}"` : ''}>`;
+    c = o.opts?.length ? `<div class="combo">${i}<button type="button" class="cb" aria-label="Choose ${esc(l)}" data-o="${esc(JSON.stringify(o.opts))}">▾</button></div>` : i;
+  }
+  return `<label class="f${o.w ? ' w' : ''}"><span>${esc(l)}</span>${c}${o.hint ? `<em class="note">${esc(o.hint)}</em>` : ''}</label>`;
+}
+const cell = (k, cls = '', ph = '', im = '') => `<td class="${cls}"><input id="${id(k)}" data-k="${k}" value="${esc(getP(cur, k) ?? '')}" placeholder="${esc(ph)}"${im ? ` inputmode="${im}"` : ''} aria-label="${esc(ph || k)}"></td>`;
+const xb = (act, i, lbl, j) => `<button type="button" class="x" data-a="${act}" data-i="${i}"${j != null ? ` data-j="${j}"` : ''} aria-label="${esc(lbl)}">×</button>`;
+const fileBtn = (act, i, lbl) => `<label class="btn sm file">${lbl}<input type="file" accept="image/*" data-up="${act}" data-i="${i}"></label>`;
+function miniSk(pid) { return PR(pid).sk('#ffffff', '#cdd6e2', false, { col: { alt: true } }); }
+
+function renderBar() {
+  $('#pbar').innerHTML = PRODUCTS.map(p => `<button type="button" class="pc${p.id === cur.product ? ' on' : ''}" data-p="${p.id}" aria-pressed="${p.id === cur.product}">${miniSk(p.id)}${esc(p.name)}</button>`).join('');
+}
+
+/* ===== editor ===== */
+const SECS = [['s-info', 'Overview'], ['s-spec', 'Specs'], ['s-col', 'Colours & sketch'], ['s-meas', 'Measurements'], ['s-brand', 'Artwork'], ['s-det', 'Details'], ['s-bom', 'Materials'], ['s-cons', 'Construction'], ['s-pack', 'Packaging'], ['s-qty', 'Quantity'], ['s-cost', 'Costing'], ['s-notes', 'Notes & approval']];
+function renderEditor() {
+  const p = PR(cur.product), t = cur, sz = t.sizes, U = t.unit;
+  const placeOpts = [...Object.keys(p.place), 'Other'];
+  const letters = Object.fromEntries(dimsOf(t).map(d => [d.name, d.L]));
+  const vw = views(t.product);
+  let h = `<nav class="nav scroll" aria-label="Sections">${SECS.map(([a, b]) => `<a href="#${a}" data-go="${a}">${b}</a>`).join('')}</nav>`;
+  if (t.sample) h += `<p class="note" style="margin:14px 0 0"><span class="tag">Sample content</span> A filled-in example. Edit it, or press New to start fresh.</p>`;
+
+  h += `<section class="sec" id="s-info"><h2>${esc(p.name)} tech pack</h2><p class="h">Basic details shown on every page header.</p><div class="g">
+    ${fld('info.tpNo', 'Tech pack no')}${fld('info.style', 'Style name', { ph: 'e.g. Pegasus crew tee' })}${fld('info.styleNo', 'Style / article no')}
+    ${fld('info.client', 'Client / brand')}${fld('info.season', 'Season / event')}${fld('info.po', 'PO / order ref')}
+    ${fld('info.date', 'Issue date', { t: 'date' })}${fld('info.delivery', 'Delivery date', { t: 'date' })}${fld('info.status', 'Status', { sel: STATUS })}
+    ${fld('info.rev', 'Revision')}${fld('info.prepared', 'Prepared by')}${fld('info.merch', 'Merchandiser')}
+    ${fld('info.vendor', 'Factory / vendor')}${fld('info.desc', 'Product description', { ta: 2, w: 1 })}</div></section>`;
+
+  h += `<section class="sec" id="s-spec"><h2>Product specs</h2><p class="h">Press ▾ for the options for a ${esc(p.name.toLowerCase())}, or type your own.</p><div class="g">
+    ${p.fields.map(f => fld('spec.' + f.k, f.l, { opts: f.o })).join('')}</div>
+    ${t.xspec.map((x, i) => `<div class="row" style="margin-top:10px"><div style="flex:1">${fld(`xspec.${i}.l`, 'Spec name')}</div><div style="flex:2">${fld(`xspec.${i}.v`, 'Value')}</div>${xb('xspec', i, 'Remove spec')}</div>`).join('')}
+    <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addX">+ Add custom spec</button></div></section>`;
+
+  h += `<section class="sec" id="s-col"><h2>Colours & sketch</h2><p class="h">The flat sketch takes your colours. Upload your own sketch or photo to replace it.</p>
+    <div class="g">
+      <label class="f"><span>Main / body colour</span><div class="swr"><input type="color" data-k="col.body" id="k-col-body" value="${hex(t.col.body)}" aria-label="Body colour"><input data-k="col.bodyName" id="k-col-bodyName" value="${esc(t.col.bodyName)}" placeholder="Colour name"></div></label>
+      ${fld('col.bodyPms', 'Pantone / colour code', { ph: 'e.g. 19-4027 TCX' })}
+      <label class="f"><span>Trim / accent colour</span><div class="swr"><input type="color" data-k="col.acc" id="k-col-acc" value="${hex(t.col.acc)}" aria-label="Trim colour"><input data-k="col.accName" id="k-col-accName" value="${esc(t.col.accName)}" placeholder="Colour name"></div></label>
+      ${fld('col.accPms', 'Trim Pantone / code')}
+      ${t.product === 'umbrella' ? `<label class="f row" style="flex-direction:row;align-items:center"><input type="checkbox" data-k="col.alt" id="k-col-alt"${t.col.alt ? ' checked' : ''}><span>Alternate panel colours</span></label>` : ''}
+    </div>
+    <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc" data-drop="sk:${v}"><div class="lbl">${vw[i]}</div><div class="skw" id="ske-${v}"></div>
+      <div class="row" style="justify-content:center;margin-top:8px">${fileBtn('sk', v, t.img[v] ? 'Replace image' : 'Upload own')}${t.img[v] ? `<button type="button" class="btn sm dan" data-a="rmSk" data-i="${v}">Use auto sketch</button>` : ''}</div></div>`).join('')}</div></section>`;
+
+  h += `<section class="sec" id="s-meas"><h2>Measurements</h2><p class="h">Each lettered point is highlighted on the sketch with its ${esc(t.base)} value. Type inches as decimals or fractions (27 5/8).</p>
+    <div class="g" style="margin-bottom:12px">${fld('unit', 'Unit', { sel: [['inch', 'Inch'], ['cm', 'Centimetre'], ['mm', 'Millimetre']], re: 1 })}
+      ${U === 'inch' ? fld('frac', 'Show inches as', { sel: [['1', 'Fractions (27 5/8)'], ['', 'Decimals (27.63)']], re: 1 }) : ''}
+      <label class="f"><span>Sizes (comma separated)</span><input id="k-sizes" data-sizes="1" value="${esc(sz.join(', '))}"></label>
+      ${sz.length > 1 ? fld('base', 'Base (sample) size', { sel: sz, re: 1 }) : ''}
+      <label class="f row" style="flex-direction:row;align-items:center;align-self:end;min-height:44px"><input type="checkbox" data-k="dual" id="k-dual"${t.dual ? ' checked' : ''}><span>Also show ${U === 'cm' ? 'inch' : 'cm'} in PDF</span></label></div>
+    <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc"><div class="lbl">${vw[i]} — points of measure</div><div class="skw" id="skm-${v}"></div></div>`).join('')}</div>
+    <div class="scroll"><table class="ed"><thead><tr><th>Ref</th><th>Point of measure</th><th>Tol ±</th>${sz.map(s => `<th class="c${s === t.base && sz.length > 1 ? ' bs' : ''}">${esc(s)}</th>`).join('')}${sz.length > 1 ? '<th>Grade</th>' : ''}<th></th></tr></thead><tbody>
+    ${t.meas.map((m, i) => `<tr><td class="ref">${letters[m.n] ? `<b>${letters[m.n]}</b>` : ''}</td>${cell(`meas.${i}.n`, 'pom', 'Point of measure')}${cell(`meas.${i}.t`, 'n', '±', 'decimal')}${sz.map(s => cell(`meas.${i}.v.${s}`, 'n' + (s === t.base && sz.length > 1 ? ' bs' : ''), s, 'decimal')).join('')}${sz.length > 1 ? cell(`meas.${i}.g`, 'n', 'grade', 'decimal') : ''}<td>${xb('meas', i, 'Remove row')}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addM">+ Add measurement</button>${sz.length > 1 ? '<button type="button" class="btn sm" data-a="grade">Auto-grade from base size</button>' : ''}<button type="button" class="btn sm ghost" data-a="resetM">Reset to defaults</button></div></section>`;
+
+  const f = scaleF(t);
+  h += `<section class="sec" id="s-brand"><h2>Artwork & branding</h2><p class="h">Upload each design and give its print / embroidery size. It is drawn on the product at true scale${f ? '' : ' (approximate for this product)'}, with its size marked.</p>
+    <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc"><div class="lbl">${vw[i]}</div><div class="skw" id="ska-${v}"></div></div>`).join('')}</div>
+    ${t.brand.map((b, i) => `<div class="card" data-drop="art:${i}"><h4><span class="num">${i + 1}</span>${esc(b.place === 'Other' ? (b.other || 'Other placement') : b.place)}${b.method ? ` · <span style="font-weight:500">${esc(b.method)}</span>` : ''}${xb('brand', i, 'Remove artwork')}</h4>
+      <div class="up" style="margin-bottom:12px"><div class="th">${img(b.img) ? `<img src="${img(b.img)}" alt="">` : 'No artwork'}</div>${fileBtn('art', i, img(b.img) ? 'Replace artwork' : 'Upload artwork')}${img(b.img) ? `<button type="button" class="btn sm dan" data-a="rmArt" data-i="${i}">Remove</button>` : ''}<span class="note">Upload, drag in, or click this card and paste (Ctrl+V). White edges are trimmed.</span></div>
+      <div class="g">
+      ${fld(`brand.${i}.place`, 'Placement', { sel: placeOpts, re: 1 })}
+      ${b.place === 'Other' ? fld(`brand.${i}.other`, 'Placement name') : ''}
+      ${fld(`brand.${i}.method`, 'Method', { opts: p.methods.concat(METHODS_ALL.filter(m => !p.methods.includes(m))) })}
+      ${fld(`brand.${i}.w`, `Artwork width (${U})`, { im: 'decimal', ph: U === 'inch' ? 'e.g. 3 1/2' : '' })}${fld(`brand.${i}.h`, `Artwork height (${U})`, { im: 'decimal' })}
+      ${f ? fld(`brand.${i}.dx`, `Move right + / left − (${U})`, { im: 'decimal', ph: '0' }) + fld(`brand.${i}.dy`, `Move down + / up − (${U})`, { im: 'decimal', ph: '0' }) : ''}
+      ${fld(`brand.${i}.pos`, 'Position on product', { w: 1, ph: U === 'inch' ? 'e.g. 3" below HPS, 4" from centre front' : 'e.g. 7 cm below HPS, 10 cm from centre front', opts: ['Centred, 3" below collar seam', '7" below HPS, 4" from centre front', '4" below back neck seam, centred', '2" above hem, 3" from side seam', 'Centred on panel', 'Centred on pocket'] })}
+      ${fld(`brand.${i}.colors`, 'No. of colours', { im: 'numeric' })}${fld(`brand.${i}.pms`, 'Ink / thread references', { ph: 'Pantone, Madeira, etc.' })}
+      ${fld(`brand.${i}.cost`, `Cost per pc (${esc(t.cost.cur)})`, { im: 'decimal' })}
+      <div class="f w"><span>Artwork colours</span><div class="chips">${b.cols.map((c, j) => `<div class="chip"><input type="color" data-k="brand.${i}.cols.${j}.hex" id="k-brand-${i}-cols-${j}-hex" value="${hex(c.hex)}" aria-label="Colour"><input data-k="brand.${i}.cols.${j}.name" id="k-brand-${i}-cols-${j}-name" value="${esc(c.name)}" placeholder="Name / Pantone">${xb('bcol', i, 'Remove colour', j)}</div>`).join('')}<button type="button" class="btn sm" data-a="addCol" data-i="${i}">+ Colour</button></div></div>
+      ${fld(`brand.${i}.notes`, 'Notes', { w: 1, ph: 'Stitch count, ink type, finish…' })}
+    </div></div>`).join('') || '<p class="note">No artwork added yet.</p>'}
+    <button type="button" class="btn sm" data-a="addB">+ Add artwork / placement</button></section>`;
+
+  const dsetName = DSET[t.product] ? t.product : (p.cat === 'Bags' ? '_bag' : '_other');
+  h += `<section class="sec" id="s-det"><h2>Design details</h2><p class="h">A close-up for every detail: buttons, stitches, fabric, texture, collar, tipping, trims, labels… Upload, drag in, or <b>copy any image and press Ctrl+V</b> (it goes into the card you last clicked). Click the small sketch to pin where the detail is.</p>
+    <div class="row" style="margin-bottom:12px"><button type="button" class="btn sm pri" data-a="addDset" data-c="${dsetName}">Add standard details for ${esc(p.name)}</button></div>
+    <div class="chips" style="margin-bottom:16px">${Object.keys(DCAT).map(c => `<button type="button" class="btn sm" data-a="addD" data-c="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div>
+    ${t.details.map((d, i) => `<div class="card det" data-drop="det:${i}"><h4><span class="num o">D${i + 1}</span>${esc(d.cat)}${d.title ? ` · <span style="font-weight:500">${esc(d.title)}</span>` : ''}${xb('det', i, 'Remove detail')}</h4>
+      <div class="dg"><div><div class="drop">${img(d.img) ? `<img src="${img(d.img)}" alt="">` : '<span>Click to upload<br>or paste image (Ctrl+V)</span>'}<input type="file" accept="image/*" data-up="det" data-i="${i}" aria-label="Upload image for D${i + 1}"></div>${img(d.img) ? `<button type="button" class="btn sm dan" data-a="rmDimg" data-i="${i}" style="margin-top:6px">Remove image</button>` : ''}</div>
+      <div><div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="note">Pin on sketch</span><select data-k="details.${i}.pv" id="k-details-${i}-pv" data-re="1" class="mini">${[['', 'No pin'], ['f', views(t.product)[0]], ['b', views(t.product)[1]]].map(([v, l]) => `<option value="${v}"${d.pv === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div><div class="pinsk" id="skp-${i}" data-pin="${i}"></div></div></div>
+      <div class="g" style="margin-top:12px">${fld(`details.${i}.cat`, 'Detail type', { sel: Object.keys(DCAT), re: 1 })}${fld(`details.${i}.title`, 'Title', { ph: 'e.g. Navy tipping on collar' })}
+      ${fld(`details.${i}.spec`, 'Specification', { opts: DCAT[d.cat] || [], w: 1 })}${fld(`details.${i}.loc`, 'Location on product', { opts: DLOC })}
+      <label class="f"><span>Colour</span><div class="swr"><input type="color" data-k="details.${i}.hex" id="k-details-${i}-hex" value="${hex(d.hex)}" aria-label="Colour"><input data-k="details.${i}.colName" id="k-details-${i}-colName" value="${esc(d.colName)}" placeholder="Name / Pantone"></div></label>
+      ${fld(`details.${i}.notes`, 'Notes — how it should look, size, stitches per inch…', { ta: 2, w: 1 })}</div></div>`).join('') || '<p class="note">No details yet. Use the buttons above.</p>'}
+  </section>`;
+
+  h += `<section class="sec" id="s-bom"><h2>Bill of materials</h2><p class="h">Fabrics, trims, labels and packing items per piece.</p>
+    <div class="scroll"><table class="ed"><thead><tr><th>Item</th><th>Description</th><th>Colour</th><th>Supplier</th><th>Qty</th><th>Unit</th><th>Cost (${esc(t.cost.cur)})</th><th></th></tr></thead><tbody>
+    ${t.bom.map((b, i) => `<tr>${cell(`bom.${i}.item`, '', 'Item')}${cell(`bom.${i}.desc`, 'pom', 'Description')}${cell(`bom.${i}.color`, '', 'Colour')}${cell(`bom.${i}.supplier`, '', 'Supplier')}${cell(`bom.${i}.qty`, 'n', 'Qty', 'decimal')}${cell(`bom.${i}.unit`, 'n', 'Unit')}${cell(`bom.${i}.cost`, 'n', 'Cost', 'decimal')}<td>${xb('bom', i, 'Remove item')}</td></tr>`).join('')}
+    </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addBom">+ Add material</button></div></section>`;
+
+  h += `<section class="sec" id="s-cons"><h2>Construction & quality</h2><p class="h">One point per line. Each line becomes a numbered instruction.</p>${fld('cons', 'Construction details', { ta: 8, w: 1 })}</section>`;
+
+  h += `<section class="sec" id="s-pack"><h2>Labels & packaging</h2><p class="h">How each piece is labelled, packed and shipped.</p><div class="g">
+    ${fld('pack.main', 'Main / brand label')}${fld('pack.size', 'Size label')}${fld('pack.care', 'Care label')}${fld('pack.tag', 'Hang tag')}
+    ${fld('pack.poly', 'Individual packing')}${fld('pack.carton', 'Outer carton')}${fld('pack.per', 'Pieces per carton')}${fld('pack.note', 'Packing notes', { ta: 2, w: 1 })}</div></section>`;
+
+  h += `<section class="sec" id="s-qty"><h2>Order quantity</h2><p class="h">Quantity by colourway${sz.length > 1 ? ' and size' : ''}.</p>
+    <div class="scroll"><table class="ed"><thead><tr><th></th><th>Colourway</th>${sz.map(s => `<th class="c">${esc(s)}</th>`).join('')}<th class="c">Total</th><th></th></tr></thead><tbody>
+    ${t.qty.map((q, i) => `<tr><td><input type="color" data-k="qty.${i}.hex" id="k-qty-${i}-hex" value="${hex(q.hex)}" aria-label="Colour" style="width:44px;min-height:38px"></td>${cell(`qty.${i}.name`, '', 'Colour name')}${sz.map(s => cell(`qty.${i}.q.${s}`, 'n', s, 'numeric')).join('')}<td class="tot" data-qt="${i}"></td><td>${xb('qty', i, 'Remove colourway')}</td></tr>`).join('')}
+    <tr><td></td><td><b>Total</b></td>${sz.map((s, j) => `<td class="tot" data-qs="${j}"></td>`).join('')}<td class="tot" data-qall></td><td></td></tr>
+    </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addQ">+ Add colourway</button></div></section>`;
+
+  h += `<section class="sec" id="s-cost"><h2>Costing</h2><p class="h">Materials come from the BOM, branding from each artwork. Keep it internal or include it in the PDF.</p><div class="g">
+    ${fld('cost.cur', 'Currency', { sel: ['₹', '$', '€', '£', 'AED'], re: 1 })}${fld('cost.cmt', 'Making / CMT per pc', { im: 'decimal' })}${fld('cost.pack', 'Packing per pc', { im: 'decimal' })}
+    ${fld('cost.freight', 'Freight per pc', { im: 'decimal' })}${fld('cost.ovh', 'Overhead %', { im: 'decimal' })}${fld('cost.margin', 'Margin %', { im: 'decimal' })}
+    <label class="f row w" style="flex-direction:row;align-items:center"><input type="checkbox" data-k="cost.show" id="k-cost-show"${t.cost.show ? ' checked' : ''}><span>Include costing in the PDF</span></label></div>
+    <div class="calc" id="calc"></div></section>`;
+
+  h += `<section class="sec" id="s-notes"><h2>Notes & approval</h2><p class="h">Special instructions, sign-off names and revision history.</p><div class="g">
+    ${fld('notes', 'General notes / special instructions', { ta: 4, w: 1 })}
+    ${fld('appr.prep', 'Prepared by (sign-off)')}${fld('appr.check', 'Checked by')}${fld('appr.client', 'Client approval')}</div>
+    <h3 style="font-size:15px;margin:20px 0 6px">Revision history</h3>
+    <div class="scroll"><table class="ed"><thead><tr><th>Rev</th><th>Date</th><th>Change</th><th></th></tr></thead><tbody>
+    ${t.revs.map((r, i) => `<tr>${cell(`revs.${i}.r`, 'n', 'Rev')}<td><input type="date" data-k="revs.${i}.date" id="k-revs-${i}-date" value="${esc(r.date)}" aria-label="Date"></td>${cell(`revs.${i}.desc`, 'pom', 'What changed')}<td>${xb('revs', i, 'Remove revision')}</td></tr>`).join('')}
+    </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addR">+ Add revision</button></div>
+    <div class="row" style="margin-top:30px;padding-top:18px;border-top:1px solid var(--line)"><button type="button" class="btn pri" data-a="pdf">Download PDF</button><button type="button" class="btn" data-a="dup">Duplicate this tech pack</button></div></section>`;
+
+  const ed = $('#ed'), y = window.scrollY;
+  ed.innerHTML = h; window.scrollTo(0, y);
+  refreshSketch(); updateCalc();
+}
+
+/* ===== calc ===== */
+function calc(t) {
+  const mat = t.bom.reduce((s, b) => s + num(b.qty) * num(b.cost), 0), br = t.brand.reduce((s, b) => s + num(b.cost), 0);
+  const base = mat + br + num(t.cost.cmt) + num(t.cost.pack) + num(t.cost.freight), ovh = base * num(t.cost.ovh) / 100, unit = base + ovh, price = unit * (1 + num(t.cost.margin) / 100);
+  const qty = t.qty.reduce((s, q) => s + t.sizes.reduce((a, z) => a + num(q.q?.[z]), 0), 0);
+  return { mat, br, base, ovh, unit, price, qty, order: price * qty };
+}
+const money = (n, c) => `${c || '₹'} ${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function updateCalc() {
+  const t = cur, c = calc(t), cu = t.cost.cur, el = $('#calc');
+  if (el) el.innerHTML = [['Materials / pc', money(c.mat, cu)], ['Branding / pc', money(c.br, cu)], ['Overhead / pc', money(c.ovh, cu)], ['Cost / pc', money(c.unit, cu)], ['Selling price / pc', money(c.price, cu), 1], ['Order value', money(c.order, cu), 1]].map(([a, b, x]) => `<div${x ? ' class="big"' : ''}><span>${a}</span><b>${b}</b></div>`).join('');
+  t.qty.forEach((q, i) => { const e = document.querySelector(`[data-qt="${i}"]`); if (e) e.textContent = t.sizes.reduce((a, z) => a + num(q.q?.[z]), 0).toLocaleString('en-IN'); });
+  t.sizes.forEach((s, j) => { const e = document.querySelector(`[data-qs="${j}"]`); if (e) e.textContent = t.qty.reduce((a, q) => a + num(q.q?.[s]), 0).toLocaleString('en-IN'); });
+  const a = document.querySelector('[data-qall]'); if (a) a.textContent = c.qty.toLocaleString('en-IN');
+}
+
+/* ===== vector PDF ===== */
+const C = { navy: [18, 48, 78], acc: [217, 72, 15], ink: [28, 28, 34], grey: [105, 108, 118], line: [208, 213, 222], tint: [231, 237, 245], soft: [246, 247, 250], base: [255, 236, 224] };
+const T = s => String(s ?? '').replace(/₹/g, 'Rs.').replace(/[″“”]/g, '"').replace(/[′‘’]/g, "'").replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF€–—•…™]/g, '');
+const rgb = h => { h = hex(h).slice(1); if (h.length === 3) h = [...h].map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+const libsOK = () => !!(window.jspdf?.jsPDF && window.jspdf.jsPDF.API.autoTable && (window.jspdf.jsPDF.API.svg || window.svg2pdf));
+function fitImg(doc, data, x, y, w, h) {
+  data = data && !data.startsWith('data:') ? IMGC[data] : data; if (!data) return null;
+  try { const p = doc.getImageProperties(data), s = Math.min(w / p.width, h / p.height), iw = p.width * s, ih = p.height * s; doc.addImage(data, /png/i.test(data.slice(0, 20)) ? 'PNG' : 'JPEG', x + (w - iw) / 2, y + (h - ih) / 2, iw, ih, undefined, 'FAST'); return [x + (w - iw) / 2, y + (h - ih) / 2, iw, ih]; } catch (e) { return null; }
+}
+function dimLine(doc, x1, y1, x2, y2) {
+  doc.setDrawColor(...C.acc); doc.setFillColor(...C.acc); doc.setLineWidth(0.25); doc.line(x1, y1, x2, y2);
+  const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, a = 1.6, b = 0.8;
+  doc.triangle(x2, y2, x2 - ux * a - uy * b, y2 - uy * a + ux * b, x2 - ux * a + uy * b, y2 - uy * a - ux * b, 'F');
+  doc.triangle(x1, y1, x1 + ux * a - uy * b, y1 + uy * a + ux * b, x1 + ux * a + uy * b, y1 + uy * a - ux * b, 'F');
+}
+async function buildPDF(t) {
+  await preload(t);
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  const P = PR(t.product), I = t.info, sz = t.sizes, U = t.unit, cu = T(t.cost.cur), c = calc(t);
+  const M = 12, W = 210, CW = 186, TOP = 34, BOT = 281;
+  let y = TOP;
+  const font = (st, s, col = C.ink) => { doc.setFont('helvetica', st); doc.setFontSize(s); doc.setTextColor(...col); };
+  const need = h => { if (y + h > BOT) { doc.addPage(); y = TOP; } };
+  const h3 = (txt, sub, room = 24) => { need(room); doc.setFillColor(...C.acc); doc.rect(M, y - 2.7, 2.5, 2.5, 'F'); font('bold', 11, C.navy); doc.text(T(txt), M + 4.5, y); if (sub) { const w = doc.getTextWidth(T(txt)); font('normal', 8, C.grey); doc.text(T(sub), M + 7 + w, y); } y += 3.5; };
+  const tbl = o => { doc.autoTable({ startY: y, margin: { left: M, right: M, top: TOP, bottom: 297 - BOT }, theme: 'grid', rowPageBreak: 'avoid', styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.5, lineColor: C.line, lineWidth: 0.2, textColor: C.ink, valign: 'middle', overflow: 'linebreak' }, headStyles: { fillColor: C.tint, textColor: C.navy, fontStyle: 'bold', fontSize: 7.8 }, ...o }); y = doc.lastAutoTable.finalY + 7; };
+  const kv = rows => tbl({ body: rows.map(r => r.length === 2 ? [T(r[0][0]), T(r[0][1]), T(r[1][0]), T(r[1][1])] : [T(r[0][0]), { content: T(r[0][1]), colSpan: 3 }]), columnStyles: { 0: { fontStyle: 'bold', fillColor: C.soft, textColor: C.grey, cellWidth: 31 }, 2: { fontStyle: 'bold', fillColor: C.soft, textColor: C.grey, cellWidth: 31 } } });
+  const pairs = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(a.slice(i, i + 2)); if (o.length && o.at(-1).length === 1) o.at(-1).push(['', '']); return o; };
+  const mv = v => fmtM(v, U, t.frac);
+  const second = v => { const n = parseM(v); if (!isFinite(n) || U === 'mm') return ''; return U === 'inch' ? String(r1(n * 2.54)) : fmtM(r8(n / 2.54), 'inch', true); };
+  const secU = U === 'inch' ? 'cm' : 'inch';
+
+  async function sketch(view, x, yy, w, h, o) {
+    doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(x, yy, w, h, 1.5, 1.5, 'S');
+    font('bold', 7, C.grey); doc.text(T(views(t.product)[view === 'f' ? 0 : 1] + (o.lbl || '')), x + 2.5, yy + 4.2);
+    const ix = x + 2, iy = yy + 6, iw = w - 4, ih = h - 8, own = img(t.img[view]);
+    if (own) { fitImg(doc, own, ix, iy, iw, ih); return; }
+    const vb = o.dims ? VB : VBD, sc = Math.min(iw / vb[2], ih / vb[3]), dw = vb[2] * sc, dh = vb[3] * sc, dx = ix + (iw - dw) / 2, dy = iy + (ih - dh) / 2;
+    const host = $('#svgh'); host.innerHTML = sketchSVG(t, view, { ...o, pdf: 1 });
+    const el = host.firstElementChild;
+    if (doc.svg) await doc.svg(el, { x: dx, y: dy, width: dw, height: dh }); else await window.svg2pdf.svg2pdf(el, doc, { x: dx, y: dy, width: dw, height: dh });
+    host.innerHTML = '';
+    if (o.art) for (const a of artBoxes(t, view)) if (img(a.b.img)) fitImg(doc, a.b.img, dx + (a.x - vb[0]) * sc, dy + (a.y - vb[1]) * sc, a.w * sc, a.h * sc);
+  }
+
+  /* overview */
+  h3('Overview');
+  kv([...pairs([['Product', P.name], ['Style name', I.style], ['Style / article no', I.styleNo], ['Client / brand', I.client], ['Season / event', I.season], ['PO / order ref', I.po], ['Issue date', fmtD(I.date)], ['Delivery date', fmtD(I.delivery)], ['Status', I.status], ['Revision', I.rev], ['Prepared by', I.prepared], ['Merchandiser', I.merch], ['Factory / vendor', I.vendor], ['Total quantity', c.qty ? c.qty.toLocaleString('en-IN') + ' pcs' : '']]), ...(I.desc ? [[['Description', I.desc]]] : [])]);
+
+  /* design */
+  const bw = (CW - 5) / 2, bh = bw * VBD[3] / VBD[2] * 0.95 + 8;
+  h3('Design & artwork placement', [t.brand.length ? `artwork drawn to scale, sizes in ${U}` : '', t.details.some(d => d.pv) ? 'D = design detail (see details page)' : ''].filter(Boolean).join('  ·  '), bh + 22);
+  await sketch('f', M, y, bw, bh, { art: 1, artDims: 1, pins: 1 }); await sketch('b', M + bw + 5, y, bw, bh, { art: 1, artDims: 1, pins: 1 });
+  y += bh + 4;
+  const sw = [[t.col.body, 'Main', t.col.bodyName, t.col.bodyPms], [t.col.acc, 'Trim', t.col.accName, t.col.accPms], ...t.qty.filter(q => q.name).map(q => [q.hex, 'Colourway', q.name, ''])];
+  let sx = M;
+  for (const [hx, l, n, pm] of sw) {
+    const lab = T(`${l}: ${n || '-'}`); font('bold', 7.5); const w1 = doc.getTextWidth(lab); font('normal', 6.8); const w2 = doc.getTextWidth(T(pm));
+    const w = 8 + Math.max(w1, w2) + 6; if (sx + w > M + CW) { sx = M; y += 10; }
+    doc.setFillColor(...rgb(hx)); doc.setDrawColor(...C.line); doc.roundedRect(sx, y, 6, 6, 1, 1, 'FD');
+    font('bold', 7.5); doc.text(lab, sx + 8, y + 2.6); if (pm) { font('normal', 6.8, C.grey); doc.text(T(pm), sx + 8, y + 5.6); }
+    sx += w;
+  }
+  y += 13;
+
+  /* specs */
+  const specs = [...P.fields.map(f => [f.l, t.spec[f.k]]), ...t.xspec.filter(x => x.l || x.v).map(x => [x.l, x.v])].filter(r => r[1]);
+  if (specs.length) { h3('Product specifications'); kv(pairs(specs)); }
+
+  /* points of measure */
+  const dm = dimsOf(t), Lm = Object.fromEntries(dm.map(d => [d.name, d.L]));
+  if (t.meas.length) {
+    doc.addPage(); y = TOP;
+    const hasB = dm.some(d => d.view === 'b');
+    h3('Points of measure', `highlighted at base size ${sz.length > 1 ? t.base : ''} · all values in ${U === 'inch' ? 'inches' : U}`);
+    const dh2 = (hasB ? bw : CW * 0.62) * VB[3] / VB[2] + 4;
+    if (hasB) { await sketch('f', M, y, bw, dh2, { dims: 1 }); await sketch('b', M + bw + 5, y, bw, dh2, { dims: 1 }); }
+    else { const w = CW * 0.62; await sketch('f', M + (CW - w) / 2, y, w, dh2, { dims: 1 }); }
+    y += dh2 + 6;
+    h3('Measurement chart', `${U === 'inch' ? 'inches' : U}${t.dual ? ` (${secU} below each value)` : ''} · tolerance ±`);
+    const bi = sz.indexOf(t.base);
+    tbl({
+      head: [['Ref', 'Point of measure', 'Tol ±', ...sz]],
+      body: t.meas.map(m => [Lm[m.n] || '', T(m.n), mv(m.t), ...sz.map(s => { const v = m.v?.[s]; return t.dual && second(v) ? `${mv(v)}\n${second(v)}` : mv(v); })]),
+      styles: { fontSize: 8.5, halign: 'center', cellPadding: 1.8 },
+      columnStyles: { 0: { cellWidth: 10, fontStyle: 'bold', textColor: C.acc }, 1: { halign: 'left', cellWidth: Math.max(56, 120 - sz.length * 8) } },
+      didParseCell: d => { if (sz.length > 1 && d.column.index === bi + 3) { d.cell.styles.fillColor = d.section === 'head' ? [255, 214, 190] : C.base; d.cell.styles.fontStyle = 'bold'; } }
+    });
+  }
+
+  /* artwork details */
+  if (t.brand.length) {
+    h3('Artwork details', `sizes in ${U === 'inch' ? 'inches' : U}`, 74);
+    for (const [i, b] of t.brand.entries()) {
+      const X = M + 78, VW = CW - 80, LW = 31;
+      const rows = [['Placement', b.place === 'Other' ? b.other : b.place], ['Method', b.method], ['Artwork size', (b.w || b.h) ? `${mv(b.w) || '-'} x ${mv(b.h) || '-'}${uSym(U)} (W x H)${t.dual && second(b.w) ? `  ·  ${second(b.w)} x ${second(b.h)} ${secU}` : ''}` : ''], ['Position', b.pos], ['No. of colours', b.colors], ['Ink / thread refs', b.pms], ['Notes', b.notes], ...(t.cost.show && b.cost ? [['Cost per pc', `${cu} ${b.cost}`]] : [])].filter(r => r[1]);
+      font('normal', 8.3);
+      const lines = rows.map(r => doc.splitTextToSize(T(r[1]), VW - LW));
+      let hh = 12 + lines.reduce((s, l) => s + l.length * 3.6 + 1.6, 0) + (b.cols.length ? 4 + Math.ceil(b.cols.length / 2) * 6 : 0);
+      hh = Math.max(hh, 62);
+      need(hh + 4);
+      doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(M, y, CW, hh, 2, 2, 'S');
+      doc.setFillColor(...C.navy); doc.circle(M + 6, y + 6.5, 3.2, 'F'); font('bold', 8.5, [255, 255, 255]); doc.text(String(i + 1), M + 6, y + 7.6, { align: 'center' });
+      font('bold', 10, C.navy); doc.text(T(`${b.place === 'Other' ? b.other || 'Artwork' : b.place}${b.method ? ' - ' + b.method : ''}`), M + 11.5, y + 7.8);
+      // artwork with size arrows
+      const ax = M + 6, ay = y + 14, aw = 58, ah = hh - 26;
+      doc.setFillColor(...C.soft); doc.roundedRect(ax - 2, ay - 2, aw + 12, ah + 12, 1.5, 1.5, 'F');
+      const im = img(b.img);
+      let r = null;
+      if (im) r = fitImg(doc, im, ax, ay, aw, ah);
+      else { doc.setDrawColor(...C.grey); doc.setLineDashPattern([1.2, 1], 0); doc.rect(ax, ay, aw, ah); doc.setLineDashPattern([], 0); font('normal', 8, C.grey); doc.text('Artwork to be supplied', ax + aw / 2, ay + ah / 2, { align: 'center' }); r = [ax, ay, aw, ah]; }
+      if (r) {
+        const [rx, ry, rw, rh] = r;
+        if (b.w) { dimLine(doc, rx, ry + rh + 3.5, rx + rw, ry + rh + 3.5); font('bold', 7.5, C.acc); doc.setFillColor(...C.soft); const lb = T(mv(b.w) + uSym(U)); const lw = doc.getTextWidth(lb) + 2; doc.rect(rx + rw / 2 - lw / 2, ry + rh + 1.6, lw, 3.8, 'F'); doc.text(lb, rx + rw / 2, ry + rh + 4.5, { align: 'center' }); }
+        if (b.h) { dimLine(doc, rx + rw + 3.5, ry, rx + rw + 3.5, ry + rh); font('bold', 7.5, C.acc); doc.text(T(mv(b.h) + uSym(U)), rx + rw + 5, ry + rh / 2 + 1); }
+      }
+      // details
+      let ty = y + 14;
+      rows.forEach((rw2, k) => { font('bold', 7.3, C.grey); doc.text(T(rw2[0]), X, ty); font('normal', 8.3); doc.text(lines[k], X + LW, ty); ty += lines[k].length * 3.6 + 1.6; });
+      if (b.cols.length) {
+        font('bold', 7.3, C.grey); doc.text('Artwork colours', X, ty + 1); let cx = X + LW, cy = ty - 2.2;
+        b.cols.forEach((cc, k) => { const col = k % 2, rr = Math.floor(k / 2); const px = cx + col * ((VW - LW) / 2), py = cy + rr * 6; doc.setFillColor(...rgb(cc.hex)); doc.setDrawColor(...C.line); doc.roundedRect(px, py, 4.5, 4.5, .8, .8, 'FD'); font('normal', 8); doc.text(doc.splitTextToSize(T(cc.name || cc.hex), (VW - LW) / 2 - 7)[0] || '', px + 6, py + 3.4); });
+      }
+      y += hh + 5;
+    }
+    y += 2;
+  }
+
+  /* design details: photo cards, two per row */
+  if (t.details.length) {
+    const cw = (CW - 5) / 2, LW = 25, VW = cw - 8 - LW, IH = 52;
+    const rowsOf = d => [['Specification', d.spec], ['Location', d.loc], ['Colour', d.colName || (d.hex && d.hex !== '#ffffff' ? d.hex : '')], ['Notes', d.notes]].filter(r => r[1]);
+    const hOf = d => { font('normal', 8); return 12 + (img(d.img) ? IH + 4 : 0) + rowsOf(d).reduce((a, r) => a + doc.splitTextToSize(T(r[1]), VW).length * 3.5 + 1.8, 0) + 3; };
+    h3('Design details', 'close-ups and specifications', 90);
+    for (let i = 0; i < t.details.length; i += 2) {
+      const pair = t.details.slice(i, i + 2), rh = Math.max(...pair.map(hOf));
+      need(rh + 2);
+      pair.forEach((d, j) => {
+        const x = M + j * (cw + 5), k = i + j; let yy = y;
+        doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(x, yy, cw, rh, 2, 2, 'S');
+        doc.setFillColor(...C.acc); doc.roundedRect(x + 3, yy + 3, 9, 5, 2.5, 2.5, 'F'); font('bold', 7.5, [255, 255, 255]); doc.text(`D${k + 1}`, x + 7.5, yy + 6.6, { align: 'center' });
+        font('bold', 9.5, C.navy); doc.text(doc.splitTextToSize(T(d.cat + (d.title ? ' - ' + d.title : '')), cw - 18)[0], x + 14, yy + 6.8);
+        yy += 11;
+        if (img(d.img)) { doc.setFillColor(...C.soft); doc.rect(x + 3, yy, cw - 6, IH, 'F'); fitImg(doc, d.img, x + 4, yy + 1, cw - 8, IH - 2); yy += IH + 4; }
+        rowsOf(d).forEach(([a, b]) => {
+          font('bold', 7, C.grey); doc.text(a, x + 4, yy + 2.6);
+          let tx = x + 4 + LW;
+          if (a === 'Colour') { doc.setFillColor(...rgb(d.hex)); doc.setDrawColor(...C.line); doc.rect(tx, yy, 3.4, 3.4, 'FD'); tx += 5; }
+          font('normal', 8); const ln = doc.splitTextToSize(T(b), VW - (a === 'Colour' ? 5 : 0)); doc.text(ln, tx, yy + 2.6); yy += ln.length * 3.5 + 1.8;
+        });
+      });
+      y += rh + 5;
+    }
+    y += 2;
+  }
+
+  /* BOM */
+  if (t.bom.length) { h3('Bill of materials'); tbl({ head: [['#', 'Item', 'Description', 'Colour', 'Supplier', 'Qty / pc', 'Unit', ...(t.cost.show ? [`Rate (${cu})`, 'Amount'] : [])]], body: t.bom.map((b, i) => [i + 1, T(b.item), T(b.desc), T(b.color), T(b.supplier), T(b.qty), T(b.unit), ...(t.cost.show ? [T(b.cost), (num(b.qty) * num(b.cost)).toFixed(2)] : [])]), columnStyles: { 0: { cellWidth: 7, halign: 'center' }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' }, 6: { halign: 'center' } } }); }
+  const cons = String(t.cons || '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (cons.length) { h3('Construction & quality'); tbl({ body: cons.map((s, i) => [i + 1, T(s)]), columnStyles: { 0: { cellWidth: 7, halign: 'center', textColor: C.grey } } }); }
+  const pk = t.pack, pkr = [['Main / brand label', pk.main], ['Size label', pk.size], ['Care label', pk.care], ['Hang tag', pk.tag], ['Individual packing', pk.poly], ['Outer carton', pk.carton], ['Pieces per carton', pk.per]].filter(r => r[1]);
+  if (pkr.length || pk.note) { h3('Labels & packaging'); kv([...pairs(pkr), ...(pk.note ? [[['Packing notes', pk.note]]] : [])]); }
+  if (t.qty.length) {
+    h3('Order quantity');
+    tbl({ head: [['Colourway', ...sz, 'Total']], body: [...t.qty.map(q => [T(q.name), ...sz.map(s => T(q.q?.[s] || '')), sz.reduce((a, s) => a + num(q.q?.[s]), 0).toLocaleString('en-IN')]), ['Total', ...sz.map(s => t.qty.reduce((a, q) => a + num(q.q?.[s]), 0).toLocaleString('en-IN')), c.qty.toLocaleString('en-IN')]],
+      styles: { halign: 'center' }, columnStyles: { 0: { halign: 'left', cellPadding: { left: 7, top: 1.5, bottom: 1.5, right: 1.5 }, cellWidth: 42 } },
+      didParseCell: d => { if (d.section === 'body' && d.row.index === t.qty.length) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = C.tint; } },
+      didDrawCell: d => { if (d.section === 'body' && d.column.index === 0 && d.row.index < t.qty.length) { doc.setFillColor(...rgb(t.qty[d.row.index].hex)); doc.setDrawColor(...C.line); doc.rect(d.cell.x + 1.8, d.cell.y + d.cell.height / 2 - 1.6, 3.2, 3.2, 'FD'); } } });
+  }
+  if (t.cost.show) { h3('Costing (per piece)'); kv(pairs([['Materials', money(c.mat, cu)], ['Branding', money(c.br, cu)], ['Making / CMT', money(num(t.cost.cmt), cu)], ['Packing', money(num(t.cost.pack), cu)], ['Freight', money(num(t.cost.freight), cu)], [`Overhead (${t.cost.ovh}%)`, money(c.ovh, cu)], ['Cost per piece', money(c.unit, cu)], [`Selling price (${t.cost.margin}% margin)`, money(c.price, cu)], ['Order quantity', c.qty.toLocaleString('en-IN') + ' pcs'], ['Order value', money(c.order, cu)]])); }
+  if (t.notes) { h3('Notes & special instructions'); tbl({ body: [[T(t.notes)]] }); }
+  const rv = t.revs.filter(r => r.r || r.desc);
+  if (rv.length) { h3('Revision history'); tbl({ head: [['Rev', 'Date', 'Change']], body: rv.map(r => [T(r.r), fmtD(r.date), T(r.desc)]), columnStyles: { 0: { cellWidth: 16 }, 1: { cellWidth: 30 } } }); }
+  h3('Approval', '', 34);
+  const gw = (CW - 8) / 3;
+  [['Prepared by', t.appr.prep], ['Checked by', t.appr.check], ['Client approval', t.appr.client]].forEach(([a, b], i) => {
+    const x = M + i * (gw + 4); doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(x, y, gw, 24, 1.5, 1.5, 'S');
+    font('bold', 8, C.navy); doc.text(a, x + 3, y + 5); doc.setDrawColor(170, 170, 178); doc.line(x + 3, y + 17.5, x + gw - 3, y + 17.5);
+    font('normal', 7.3, C.grey); doc.text(T(`${b || 'Name'}  ·  Signature & date`), x + 3, y + 21.5);
+  });
+
+  /* header + footer on every page */
+  const n = doc.getNumberOfPages(), logo = logoData();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    if (logo) fitImg(doc, logo, M, 6.5, 22, 21);
+    const tx = logo ? M + 27 : M;
+    font('bold', 17, C.navy); doc.text('TECH PACK', tx, 14.5);
+    font('bold', 9.5); doc.text(T([P.name, I.style].filter(Boolean).join('  ·  ')), tx, 20);
+    font('normal', 8, C.grey); doc.text(T([I.client, I.season].filter(Boolean).join('  ·  ')), tx, 24.5);
+    const bx = W - M - 62, rows = [['Tech pack no', I.tpNo], ['Style no', I.styleNo || '-'], ['Rev · Date', `${I.rev} · ${fmtD(I.date)}`], ['Status', I.status]];
+    rows.forEach(([a, b], k) => { const ry = 6.5 + k * 5.2; doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.setFillColor(...C.tint); doc.rect(bx, ry, 22, 5.2, 'FD'); doc.rect(bx + 22, ry, 40, 5.2, 'S'); font('bold', 6.8, C.navy); doc.text(a, bx + 1.5, ry + 3.6); font('normal', 7.3); doc.text(T(b), bx + 23.5, ry + 3.6); });
+    doc.setDrawColor(...C.navy); doc.setLineWidth(0.6); doc.line(M, 29.5, W - M, 29.5);
+    doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(M, 287, W - M, 287);
+    font('normal', 7, C.grey);
+    doc.text(T([settings.company, settings.tagline, settings.phone, settings.email, settings.web].filter(Boolean).join('  ·  ')), M, 291.5);
+    doc.text(`Page ${i} of ${n}`, W - M, 291.5, { align: 'right' });
+  }
+  doc.setProperties({ title: fileName(t).replace(/\.pdf$/, ''), subject: 'Tech pack', author: settings.company, creator: 'Tech pack studio' });
+  return doc;
+}
+const fileName = t => [t.info.tpNo, t.info.style || PR(t.product).name, t.info.rev].filter(Boolean).join(' ').replace(/[^\w\s.-]+/g, '').replace(/\s+/g, ' ').trim() + '.pdf';
+
+/* ===== preview: the real PDF, drawn with pdf.js ===== */
+let gen = 0, tries = 0;
+async function renderPreview() {
+  const g = ++gen, box = $('#pages');
+  if (!libsOK() || !window.pdfjsLib) { if (tries++ < 80) setTimeout(() => g === gen && renderPreview(), 400); else box.innerHTML = '<p class="note">The PDF engine could not load. Check your connection and reload.</p>'; return; }
+  $('#pvs').textContent = 'Updating…';
+  try {
+    const doc = await buildPDF(cur); if (g !== gen) return;
+    const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    const pdf = await lib.getDocument({ data: doc.output('arraybuffer'), isEvalSupported: false }).promise; if (g !== gen) return;
+    const w = Math.min(820, (box.clientWidth || 600)), dpr = Math.min(2, devicePixelRatio || 1), frag = document.createDocumentFragment();
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: w / v1.width * dpr });
+      const cv = document.createElement('canvas'); cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height); cv.style.width = w + 'px'; cv.style.height = (vp.height / dpr) + 'px'; cv.className = 'sc';
+      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      if (g !== gen) return; frag.appendChild(cv);
+    }
+    box.replaceChildren(frag); $('#pvs').textContent = `${pdf.numPages} pages · A4`; pdf.destroy();
+  } catch (e) { console.error(e); if (g === gen) { $('#pvs').textContent = ''; box.innerHTML = `<p class="note">Preview error: ${esc(e?.message || e)}</p>`; } }
+}
+
+let busy = false;
+async function exportPDF() {
+  if (busy) return;
+  if (!libsOK()) return toast('PDF engine is still loading. Try again in a moment.');
+  busy = true; modal('Creating your PDF', '<p>Building a sharp vector PDF…</p><div class="bar"><i style="width:60%"></i></div>', []);
+  try { const doc = await buildPDF(cur); closeModal(); downloadBlob(doc.output('blob'), fileName(cur)); toast('PDF downloaded'); }
+  catch (e) { closeModal(); modal('Could not create the PDF', `<p>${esc(e?.message || String(e))}</p>`, [['OK', 'pri']]); }
+  finally { busy = false; }
+}
+
+/* ===== dialogs / toast ===== */
+function modal(title, body, acts, wide) {
+  const d = $('#dlg'); d.className = 'dlg' + (wide ? ' wide' : '');
+  d.innerHTML = `<h3>${title}</h3>${body}${acts.length ? `<div class="acts">${acts.map(([l, c], i) => `<button type="button" class="btn ${c || ''}" data-m="${i}">${l}</button>`).join('')}</div>` : ''}`;
+  $('#ovl').hidden = false;
+  modal.res?.(-1);
+  return new Promise(res => { modal.res = res; d.onclick = e => { const b = e.target.closest('[data-m]'); if (b) { const r = modal.res; modal.res = null; closeModal(); r?.(+b.dataset.m); } }; });
+}
+function closeModal() { $('#ovl').hidden = true; $('#dlg').onclick = null; const r = modal.res; modal.res = null; r?.(-1); }
+let toastT;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
+
+function openPicker() {
+  modal('New tech pack', `<p>Choose the product type.</p><div class="pick">${PRODUCTS.map(p => `<button type="button" class="pc" data-pick="${p.id}">${miniSk(p.id)}${esc(p.name)}<span class="note" style="font-weight:500">${esc(p.cat)}</span></button>`).join('')}</div>`, [['Cancel']], true);
+  const d = $('#dlg'), prev = d.onclick;
+  d.onclick = e => { const b = e.target.closest('[data-pick]'); if (!b) return prev?.(e); closeModal(); startNew(b.dataset.pick); };
+}
+function startNew(pid) { flush(); cur = newTP(pid); undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast(PR(pid).name + ' tech pack created'); }
+function flush() { if (dirty) writeCur(); }
+
+function openLib() {
+  flush();
+  const draw = libDraw = (q = $('#libq')?.value || '') => { if (!$('#libl')) { libDraw = null; return; }
+    const l = list().filter(t => !q || JSON.stringify([t.info, PR(t.product).name]).toLowerCase().includes(q.toLowerCase()));
+    $('#libl').innerHTML = l.map(t => `<div class="li${t.id === cur.id ? ' cur' : ''}">${miniSk(t.product)}<div class="t"><b>${esc(t.info.style || 'Untitled')} · ${esc(PR(t.product).name)}</b><span>${esc(t.info.tpNo)}${t.info.client ? ' · ' + esc(t.info.client) : ''} · ${esc(t.info.status)} · edited ${new Date(t.updated).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${t.updatedBy ? ' by ' + esc(t.updatedBy.split('@')[0]) : ''}</span></div>
+      <button type="button" class="btn sm" data-open="${t.id}">Open</button><button type="button" class="btn sm ghost" data-dup="${t.id}">Copy</button><button type="button" class="x" data-del="${t.id}" aria-label="Delete">×</button></div>`).join('') || '<p class="note">No saved tech packs yet.</p>';
+  };
+  modal('My tech packs', `<div class="row" style="margin-bottom:12px"><input id="libq" placeholder="Search by style, client, number…" style="flex:1"><button type="button" class="btn sm" data-exp>Backup (JSON)</button><label class="btn sm file">Restore<input type="file" accept=".json,application/json" id="imp"></label></div><div class="lib" id="libl"></div>`, [['Close']], true);
+  draw('');
+  $('#libq').oninput = e => draw(e.target.value);
+  $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); const arr = Array.isArray(d.packs) ? d.packs : Object.values(d.packs || {}); let n = 0; arr.forEach(t => { if (t?.id && t.product) { packs[t.id] = fix(t); packs[t.id].updated = Date.now(); packs[t.id].updatedBy = me?.email || ''; COL().doc(t.id).set(clean(packs[t.id])).catch(x => toast('Restore failed: ' + x.message)); n++; } }); lsSave(); draw(''); toast(`${n} tech pack${n === 1 ? '' : 's'} restored`); } catch (x) { toast('That file is not a tech pack backup'); } };
+  $('#dlg').onclick = async e => {
+    if (e.target.closest('[data-m]')) { closeModal(); return; }
+    const o = e.target.closest('[data-open]'), dp = e.target.closest('[data-dup]'), dl = e.target.closest('[data-del]'), ex = e.target.closest('[data-exp]');
+    if (o) { cur = fix(JSON.parse(JSON.stringify(packs[o.dataset.open]))); undo = []; last = JSON.stringify(cur); closeModal(); renderAll(); window.scrollTo(0, 0); }
+    if (dp) { duplicate(packs[dp.dataset.dup]); closeModal(); }
+    if (dl) {
+      const t = packs[dl.dataset.del];
+      if (dl.dataset.sure) { delPack(t.id); if (t.id === cur.id) { const l = list(); cur = l.length ? fix(JSON.parse(JSON.stringify(l[0]))) : newTP('tee'); renderAll(); } draw($('#libq').value); toast('Deleted'); }
+      else { dl.dataset.sure = 1; dl.textContent = 'Delete?'; Object.assign(dl.style, { width: 'auto', fontSize: '13px', padding: '0 8px', color: '#b42318' }); }
+    }
+    if (ex) { downloadBlob(new Blob([JSON.stringify({ packs: list(), settings }, null, 1)], { type: 'application/json' }), 'excoso-tech-packs-backup.json'); toast('Backup saved'); }
+  };
+}
+function duplicate(src) {
+  flush();
+  const t = JSON.parse(JSON.stringify(src)); t.id = uid(); t.created = t.updated = Date.now(); delete t.sample;
+  t.info.tpNo = nextNo(); t.info.style = (t.info.style || 'Untitled') + ' (copy)'; t.info.date = today();
+  cur = fix(t); undo = []; last = JSON.stringify(cur); renderAll(); save(); window.scrollTo(0, 0); toast('Copy created');
+}
+function openSettings() {
+  const s = settings, f = (k, l, o = '') => `<label class="f"><span>${l}</span><input data-s="${k}" value="${esc(s[k])}" ${o}></label>`, L = logoData();
+  modal('Brand & company details', `<p>Your logo and details appear on the header and footer of every PDF page.</p>
+    <div class="f" style="margin-bottom:12px"><span style="font-size:13px;font-weight:600">Logo</span><div class="up"><div class="th" style="width:110px;height:90px">${L ? `<img src="${L}" alt="">` : 'No logo'}</div><label class="btn sm file">Upload logo<input type="file" accept="image/*" id="logoIn"></label>${settings.logo ? '<button type="button" class="btn sm" id="logoRs">Use Excoso logo</button>' : ''}${settings.logo !== 'none' ? '<button type="button" class="btn sm dan" id="logoRm">No logo</button>' : ''}</div></div>
+    <div class="g">${f('company', 'Brand / company name')}${f('tagline', 'Tagline')}${f('phone', 'Phone')}${f('email', 'Email')}${f('web', 'Website')}${f('prefix', 'Tech pack no prefix')}</div>
+    <div class="g" style="margin-top:12px"><label class="f"><span>Default unit for new tech packs</span><select data-s="unit">${[['inch', 'Inch'], ['cm', 'Centimetre']].map(([v, l]) => `<option value="${v}"${s.unit === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>`, [['Done', 'pri']]);
+  $$('[data-s]', $('#dlg')).forEach(i => i.oninput = () => { settings[i.dataset.s] = i.value; $('#coName').textContent = settings.company; saveSettings(); schedulePreview(500); });
+  const reset = v => { settings.logo = v; saveSettings(); brandHead(); renderPreview(); openSettings(); };
+  $('#logoIn').onchange = async e => { const fl = e.target.files[0]; if (!fl) return; try { const d = (await readImg(fl, 600, 'image/png', true)).data; toast('Uploading logo…'); reset(await toCloud(d, 'brand').catch(() => d)); } catch (x) { toast('Could not read that image'); } };
+  $('#logoRs') && ($('#logoRs').onclick = () => reset(''));
+  $('#logoRm') && ($('#logoRm').onclick = () => reset('none'));
+}
+function readImg(file, max, type, trim) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        let sw = im.naturalWidth || max, sh = im.naturalHeight || max;
+        const c0 = document.createElement('canvas'); c0.width = sw; c0.height = sh; const g0 = c0.getContext('2d'); g0.drawImage(im, 0, 0, sw, sh);
+        let bx = 0, by = 0, bw = sw, bh = sh;
+        if (trim) try {
+          const d = g0.getImageData(0, 0, sw, sh).data; let x0 = sw, y0 = sh, x1 = -1, y1 = -1;
+          for (let y = 0; y < sh; y += 2) for (let x = 0; x < sw; x += 2) { const k = (y * sw + x) * 4; if (d[k + 3] > 16 && (d[k] < 235 || d[k + 1] < 235 || d[k + 2] < 235)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+          if (x1 > x0 && y1 > y0) { const p = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02); bx = Math.max(0, x0 - p); by = Math.max(0, y0 - p); bw = Math.min(sw, x1 + p + 2) - bx; bh = Math.min(sh, y1 + p + 2) - by; }
+        } catch (e) { }
+        const sc = Math.min(1, max / Math.max(bw, bh)), cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bw * sc)); cv.height = Math.max(1, Math.round(bh * sc));
+        const g = cv.getContext('2d'); if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); }
+        g.drawImage(c0, bx, by, bw, bh, 0, 0, cv.width, cv.height);
+        res({ data: cv.toDataURL(type, 0.88), w: cv.width, h: cv.height });
+      };
+      im.onerror = rej; im.src = fr.result;
+    };
+    fr.onerror = rej; fr.readAsDataURL(file);
+  });
+}
+
+/* ===== events ===== */
+function bind() {
+  const ed = $('#ed');
+  ed.addEventListener('input', e => {
+    const el = e.target, k = el.dataset.k;
+    if (!k || el.dataset.re) return;
+    setP(cur, k, el.type === 'checkbox' ? el.checked : el.value);
+    commit(false);
+  });
+  ed.addEventListener('change', e => {
+    const el = e.target;
+    if (el.dataset.sizes) {
+      const sz = [...new Set(el.value.split(',').map(s => s.trim()).filter(Boolean))];
+      if (!sz.length) return renderEditor();
+      cur.sizes = sz; if (!sz.includes(cur.base)) cur.base = sz.includes('M') ? 'M' : sz[Math.floor(sz.length / 2)];
+      cur.meas.forEach(m => m.v = Object.fromEntries(sz.map(s => [s, m.v?.[s] ?? ''])));
+      cur.qty.forEach(q => q.q = Object.fromEntries(sz.map(s => [s, q.q?.[s] ?? ''])));
+      return commit(true);
+    }
+    if (el.dataset.re) {
+      const k = el.dataset.k, old = getP(cur, k);
+      if (k === 'unit' && old !== el.value) {
+        const cv = v => conv(v, old, el.value, cur.frac);
+        cur.meas.forEach(m => { if (NOCONV.test(m.n)) return; m.t = cv(m.t); m.g = cv(m.g); for (const s in m.v) m.v[s] = cv(m.v[s]); });
+        cur.brand.forEach(b => { b.w = cv(b.w); b.h = cv(b.h); b.dx = cv(b.dx); b.dy = cv(b.dy); });
+      }
+      if (k === 'frac') { cur.frac = !!el.value; const rf = v => { const n = parseM(v); return isFinite(n) && String(v).trim() !== '' ? stor(n, 'inch', cur.frac) : v; }; cur.meas.forEach(m => { if (NOCONV.test(m.n)) return; m.t = rf(m.t); m.g = rf(m.g); for (const s in m.v) m.v[s] = rf(m.v[s]); }); cur.brand.forEach(b => { b.w = rf(b.w); b.h = rf(b.h); b.dx = rf(b.dx); b.dy = rf(b.dy); }); return commit(true); }
+      setP(cur, k, el.value);
+      const m = /^details\.(\d+)\.pv$/.exec(k); if (m && el.value) { const d = cur.details[+m[1]]; if (d.px == null) { d.px = 150; d.py = 150; } }
+      return commit(true);
+    }
+    if (el.dataset.up) upload(el);
+  });
+  ed.addEventListener('click', e => {
+    const pin = e.target.closest('[data-pin]');
+    if (pin) { const i = +pin.dataset.pin, d = cur.details[i], sv = pin.querySelector('svg'); if (d && d.pv && sv) { const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(sv.getScreenCTM().inverse()); d.px = Math.round(q.x); d.py = Math.round(q.y); commit(false); } return; }
+    const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); document.getElementById(g.dataset.go)?.scrollIntoView({ behavior: 'smooth' }); return; }
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const a = b.dataset.a, i = +b.dataset.i, p = PR(cur.product), t = cur;
+    const blankSizes = () => Object.fromEntries(t.sizes.map(s => [s, '']));
+    const arr = { meas: t.meas, brand: t.brand, bom: t.bom, qty: t.qty, revs: t.revs, xspec: t.xspec }[a];
+    if (arr) { arr.splice(i, 1); return commit(true); }
+    if (a === 'det') { t.details.splice(i, 1); return commit(true); }
+    if (a === 'addD') { t.details.push(newDet(t, b.dataset.c)); commit(true); return scrollToCard(t.details.length - 1); }
+    if (a === 'addDset') { const have = t.details.map(d => d.cat), add = (DSET[b.dataset.c] || []).filter(c => !have.includes(c)); add.forEach(c => t.details.push(newDet(t, c))); toast(add.length ? `${add.length} details added — add photos to each` : 'Standard details already added'); return commit(true); }
+    if (a === 'rmDimg') t.details[i].img = '';
+    if (a === 'bcol') { t.brand[i].cols.splice(+b.dataset.j, 1); return commit(true); }
+    if (a === 'addCol') t.brand[i].cols.push({ hex: '#12304e', name: '' });
+    if (a === 'addX') t.xspec.push({ l: '', v: '' });
+    if (a === 'addM') t.meas.push({ n: '', t: t.unit === 'inch' ? '1/4' : '0.5', g: '0', v: blankSizes() });
+    if (a === 'grade') { const bi = t.sizes.indexOf(t.base); t.meas.forEach(m => { const bv = parseM(m.v[t.base]); if (!isFinite(bv)) return; t.sizes.forEach((s, j) => { m.v[s] = NOCONV.test(m.n) ? String(r1(bv + (j - bi) * (parseM(m.g) || 0))) : stor(bv + (j - bi) * (parseM(m.g) || 0), t.unit, t.frac); }); }); toast('Sizes graded from ' + t.base); }
+    if (a === 'resetM') { const pp = productParts(p, t.unit, t.frac); Object.assign(t, { sizes: pp.sizes, base: pp.base, meas: pp.meas }); t.qty.forEach(q => q.q = Object.fromEntries(t.sizes.map(s => [s, q.q?.[s] ?? '']))); }
+    if (a === 'addB') { const used = t.brand.map(x => x.place), pl = Object.keys(p.place).find(k => !used.includes(k)) || 'Other'; t.brand.push(newBrand(pl, p.methods[0])); }
+    if (a === 'rmArt') Object.assign(t.brand[i], { img: '', iw: 0, ih: 0 });
+    if (a === 'rmSk') t.img[b.dataset.i] = '';
+    if (a === 'addBom') t.bom.push({ item: '', desc: '', qty: '1', unit: 'pc', color: '', supplier: '', cost: '' });
+    if (a === 'addQ') t.qty.push({ name: '', hex: '#cccccc', q: blankSizes() });
+    if (a === 'addR') { const n = t.revs.length; t.revs.push({ r: 'R' + n, date: today(), desc: '' }); t.info.rev = 'R' + n; }
+    if (a === 'pdf') return exportPDF();
+    if (a === 'dup') return duplicate(cur);
+    commit(true);
+  });
+  $('#pbar').addEventListener('click', async e => {
+    const b = e.target.closest('[data-p]'); if (!b || b.dataset.p === cur.product) return;
+    const n = PR(b.dataset.p).name;
+    const r = await modal(`Switch to ${esc(n)}?`, `<p>Start a new ${esc(n)} tech pack, or change this one. Changing resets specs, measurements, materials and construction to ${esc(n)} defaults; overview, colours, artwork, quantities and notes stay.</p>`, [['Cancel'], ['Change this one'], ['New ' + esc(n), 'pri']]);
+    if (r === 2) startNew(b.dataset.p);
+    if (r === 1) { snapUndo(); switchProduct(b.dataset.p); toast('Changed to ' + n); }
+  });
+  $('#bPdf').onclick = exportPDF; $('#bLib').onclick = openLib; $('#bNew').onclick = openPicker; $('#bSet').onclick = openSettings; $('#bUndo').onclick = doUndo;
+  $('#ovl').addEventListener('click', e => { if (e.target.id === 'ovl' && !busy) closeModal(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if (!$('#menu').hidden) closeMenu(); else if (!$('#ovl').hidden && !busy) closeModal(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); doUndo(); }
+  });
+  document.addEventListener('click', e => { const b = e.target.closest('.cb'); if (b) { openMenu(b); return; } if (!e.target.closest('#menu')) closeMenu(); });
+  addEventListener('scroll', e => { if (!e.target.closest?.('#menu')) closeMenu(); }, true);
+  let rw = innerWidth; addEventListener('resize', () => { closeMenu(); if (Math.abs(innerWidth - rw) > 40) { rw = innerWidth; schedulePreview(300); } });
+  $('#tE').onclick = () => { document.body.classList.remove('pvmode'); $('#tE').classList.add('on'); $('#tP').classList.remove('on'); };
+  $('#tP').onclick = () => { document.body.classList.add('pvmode'); $('#tP').classList.add('on'); $('#tE').classList.remove('on'); renderPreview(); window.scrollTo(0, 0); };
+}
+function openMenu(b) {
+  const m = $('#menu'), inp = b.previousElementSibling, opts = JSON.parse(b.dataset.o || '[]'), r = b.parentElement.getBoundingClientRect();
+  m.innerHTML = opts.map(o => `<button type="button"${o === inp.value ? ' class="on"' : ''}>${esc(o)}</button>`).join('');
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - Math.max(r.width, 240) - 8)) + 'px'; m.style.width = Math.max(r.width, 240) + 'px';
+  const below = innerHeight - r.bottom > 260; m.style.top = below ? r.bottom + 4 + 'px' : ''; m.style.bottom = below ? '' : (innerHeight - r.top + 4) + 'px';
+  m.hidden = false;
+  m.onclick = ev => { const x = ev.target.closest('button'); if (!x) return; inp.value = x.textContent; inp.dispatchEvent(new Event('input', { bubbles: true })); closeMenu(); inp.focus(); };
+}
+function closeMenu() { const m = $('#menu'); if (m && !m.hidden) { m.hidden = true; m.innerHTML = ''; } }
+function scrollToCard(i) { setTimeout(() => document.querySelector(`.det[data-drop="det:${i}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }
+let target = null;
+async function putImg(tg, f) {
+  const [k, i] = tg.split(':');
+  let r;
+  try { r = await readImg(f, k === 'sk' ? 1100 : k === 'art' ? 900 : 800, k === 'art' ? 'image/png' : 'image/jpeg', k === 'art'); } catch (e) { return toast('Could not read that image'); }
+  const pid = cur.id, get = () => k === 'sk' ? [cur.img, i] : k === 'art' ? [cur.brand[+i], 'img'] : [cur.details[+i], 'img'];
+  const [o, key] = get(); if (!o) return;
+  o[key] = r.data;
+  if (k === 'art') { Object.assign(o, { iw: r.w, ih: r.h }); if (!o.h && parseM(o.w) > 0) o.h = stor(parseM(o.w) * r.h / r.w, cur.unit, cur.frac); }
+  commit(true); toast('Uploading image…');
+  try {
+    const url = await toCloud(r.data, k === 'art' ? 'artwork' : k === 'sk' ? 'sketches' : 'details');
+    if (cur.id !== pid) return;
+    const [o2, key2] = get(); if (o2 && o2[key2] === r.data) { o2[key2] = url; save(); }
+    toast(k === 'det' ? `Image added to D${+i + 1}` : 'Image added');
+  } catch (e) { toast('Upload failed, image kept in this tech pack: ' + e.message); }
+}
+function bindPaste() {
+  const mark = e => { const c = e.target.closest?.('[data-drop]'); if (!c) return; target = c.dataset.drop; $$('[data-drop].act').forEach(x => x.classList.remove('act')); c.classList.add('act'); };
+  document.addEventListener('pointerdown', mark, true); document.addEventListener('focusin', mark, true);
+  document.addEventListener('paste', e => {
+    if (!$('#ovl').hidden) return;
+    const items = [...(e.clipboardData?.items || [])], fi = items.find(x => x.kind === 'file' && x.type.startsWith('image/'));
+    if (!fi) return;
+    const a = document.activeElement, txt = items.some(x => x.type === 'text/plain'), field = a && /INPUT|TEXTAREA/.test(a.tagName) && !/color|file|checkbox/.test(a.type || '');
+    if (txt && field) return;
+    e.preventDefault();
+    const f = fi.getAsFile(); if (!f) return;
+    let tg = target && document.querySelector(`[data-drop="${target}"]`) ? target : null;
+    if (!tg) { cur.details.push({ ...newDet(cur, 'Other'), title: 'Pasted image' }); tg = 'det:' + (cur.details.length - 1); target = tg; scrollToCard(cur.details.length - 1); }
+    putImg(tg, f);
+  });
+  document.addEventListener('dragover', e => { if (e.target.closest?.('[data-drop]')) e.preventDefault(); });
+  document.addEventListener('drop', e => { const c = e.target.closest?.('[data-drop]'); if (!c) return; e.preventDefault(); const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/')); if (f) putImg(c.dataset.drop, f); });
+}
+async function upload(el) {
+  const f = el.files[0]; if (!f) return;
+  try {
+    await putImg(el.dataset.up + ':' + el.dataset.i, f); return;
+    if (el.dataset.up === 'art') { const r = await readImg(f, 900, 'image/png', true), b = cur.brand[+el.dataset.i]; Object.assign(b, { img: r.data, iw: r.w, ih: r.h }); if (!b.h && parseM(b.w) > 0) b.h = stor(parseM(b.w) * r.h / r.w, cur.unit, cur.frac); }
+    commit(true);
+  } catch (e) { toast('Could not read that image'); }
+}
+
+/* ===== boot ===== */
+function brandHead() { const L = logoData(), h = $('#hLogo'); if (L) { h.src = L; h.hidden = false; } else h.hidden = true; $('#coName').textContent = settings.company; }
+function renderAll() { if (!cur) return; if (!cur.sample && location.hash.slice(1) !== cur.id) history.replaceState(null, '', '#' + cur.id); renderBar(); renderEditor(); renderPreview(); status(); brandHead(); }
+function firstLoad() { const want = location.hash.slice(1), l = list(); cur = packs[want] ? fix(clean(packs[want])) : l.length ? fix(clean(l[0])) : sample(); last = JSON.stringify(cur); renderAll(); }
+function start() {
+  lsLoad(); brandHead(); bind(); bindPaste();
+  const lg = $('#login'), err = $('#lgErr');
+  if (typeof firebaseReady === 'undefined' || !firebaseReady || !auth) { err.textContent = 'Firebase is not configured. See js/firebase-config.js.'; return; }
+  $('#lgForm').onsubmit = async e => {
+    e.preventDefault(); err.textContent = ''; $('#lgBtn').disabled = true;
+    try { await auth.signInWithEmailAndPassword($('#lgEmail').value.trim(), $('#lgPass').value); }
+    catch (x) { err.textContent = /password|credential|user-not-found/i.test(x.code || '') ? 'Incorrect email or password.' : (x.message || 'Could not sign in.'); }
+    finally { $('#lgBtn').disabled = false; }
+  };
+  $('#bOut').onclick = async () => { flush(); await auth.signOut(); location.hash = ''; };
+  auth.onAuthStateChanged(u => {
+    me = u;
+    if (u) { lg.hidden = true; $('#who').textContent = u.email; $('#who').title = 'Signed in as ' + u.email; listen(); }
+    else { unsub.forEach(f => f()); unsub = []; loaded = false; cur = null; lg.hidden = false; $('#ed').innerHTML = ''; $('#pages').innerHTML = ''; }
+  });
+}
+start();
+}

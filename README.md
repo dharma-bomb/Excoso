@@ -125,6 +125,38 @@ panel to Cloudinary — Firebase Storage is not used anywhere in this project.
 
 ---
 
+## Tech pack studio (`/techpack/`)
+
+A team tool for building garment and product tech packs (T-shirts, polos,
+hoodies, jackets, caps, bags, umbrellas and more) with flat sketches,
+measurement charts, to-scale artwork, design-detail photos, materials,
+packaging, quantities and costing, exported as a vector PDF.
+
+- Open it at **excoso.in/techpack/** (or from **Tech Packs** in the admin
+  panel sidebar). Team members sign in with a Firebase Authentication
+  account, the same kind of login as the admin panel.
+- Every tech pack is shared: all signed-in team members see and edit the
+  same list, live. Each tech pack records who edited it last.
+- Images (artwork, sketches, detail photos, logo) upload to Cloudinary
+  under `excoso/techpacks/...`. Only their URLs are stored in Firestore.
+- Data lives in two Firestore collections: `techpacks` (one document per
+  tech pack) and `techpack_settings/main` (logo, company details,
+  default unit).
+
+**One-time setup:**
+
+1. Paste the updated `firestore.rules` into Firebase Console → Firestore
+   Database → Rules → **Publish** (it adds the `techpacks` and
+   `techpack_settings` rules; nothing else changes).
+2. Add each team member in Firebase Console → Authentication → Users →
+   **Add user**. Note: any user created there can also sign in to the
+   admin panel and edit the catalog.
+
+Files: `techpack/index.html` (page + styles), `techpack/app.js` (editor,
+PDF builder, Firebase sync, Cloudinary uploads), `techpack/data.js`
+(product catalog, sketches, measurement points, dropdown options),
+`techpack/logo.js` (default Excoso logo).
+
 ## Deploying to GitHub Pages
 
 1. Push this whole folder to a GitHub repository (`git init`, `git add -A`,
