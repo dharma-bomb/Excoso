@@ -1043,6 +1043,8 @@ async function upload(el) {
 function brandHead() { const L = logoData(), h = $('#hLogo'); if (L) { h.src = L; h.hidden = false; } else h.hidden = true; $('#coName').textContent = settings.company; }
 function renderAll() { if (!cur) return; if (!cur.sample && location.hash.slice(1) !== cur.id) history.replaceState(null, '', '#' + cur.id); renderBar(); renderEditor(); renderPreview(); status(); brandHead(); }
 function firstLoad() { const want = location.hash.slice(1), l = list(); cur = packs[want] ? fix(clean(packs[want])) : l.length ? fix(clean(l[0])) : Object.assign(sample(), owner(), { info: { ...sample().info, prepared: prof?.name || '' } }); last = JSON.stringify(cur); renderAll(); }
+let outMsg = '';
+function signOutWith(m) { outMsg = m; auth.signOut(); }
 function start() {
   lsLoad(); brandHead(); bind(); bindPaste();
   const lg = $('#login'), err = $('#lgErr');
@@ -1055,10 +1057,13 @@ function start() {
   };
   let manual = false;
   $('#lgForm').addEventListener('submit', () => { manual = true; }, true);
-  $('#bOut').onclick = async () => { flush(); flushEdits(); await new Promise(r => setTimeout(r, 20)); await Promise.race([logAct('logout'), new Promise(r => setTimeout(r, 1500))]); sessionStorage.removeItem('tp-in'); await auth.signOut(); location.hash = ''; };
+  $('#bOut').onclick = async () => { wasIn = false; flush(); flushEdits(); await new Promise(r => setTimeout(r, 20)); await Promise.race([logAct('logout'), new Promise(r => setTimeout(r, 1500))]); sessionStorage.removeItem('tp-in'); await auth.signOut(); location.hash = ''; };
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushEdits(); else heartbeat(); });
   addEventListener('pagehide', flushEdits);
+  let wasIn = false;
   auth.onAuthStateChanged(u => {
+    if (!u && wasIn && !outMsg && !$('#lgErr').textContent) outMsg = 'You were signed out. Please sign in again.';
+    wasIn = !!u;
     me = u;
     if (u) {
       lg.hidden = true;
@@ -1066,17 +1071,15 @@ function start() {
       loadProfile(u).then(() => {
         roleHead(); listen();
         if (manual || !sessionStorage.getItem('tp-in')) { logAct('login', null, manual ? 'Signed in' : 'Opened the app'); sessionStorage.setItem('tp-in', '1'); manual = false; }
-        heartbeat(); clearInterval(beatT); beatT = setInterval(heartbeat, 120000);
-        profUnsub?.(); profUnsub = UCOL().doc(u.uid).onSnapshot(d => { const p = d.data(); if (p && !['admin', 'executive'].includes(p.role)) { auth.signOut(); return; } if (p && p.role !== prof?.role) { prof = p; flush(); roleHead(); loaded = false; listen(); toast(isAdmin() ? 'You are now a tech pack admin' : 'Your role changed to executive'); } else if (p) { prof = p; roleHead(); } }, () => { });
+        profUnsub?.(); profUnsub = UCOL().doc(u.uid).onSnapshot(d => { const p = d.data(); if (!p || p.role === undefined || d.metadata?.hasPendingWrites) return; if (p && isOwner() && p.role !== 'admin') p.role = 'admin'; if (p && !['admin', 'executive'].includes(p.role)) { console.warn('profile role', p.role); signOutWith(`Your access to Tech pack studio was removed (role: ${p.role || 'none'}). Ask your tech pack admin.`); return; } if (p && p.role !== prof?.role) { prof = p; flush(); roleHead(); loaded = false; listen(); toast(isAdmin() ? 'You are now a tech pack admin' : 'Your role changed to executive'); } else if (p) { prof = p; roleHead(); } }, () => { });
+        setTimeout(heartbeat, 3000); clearInterval(beatT); beatT = setInterval(heartbeat, 120000);
       }).catch(e => {
         console.error(e);
         lg.hidden = false;
-        $('#lgErr').innerHTML = `<span id="noacc">${e.code === 'noaccess' ? `${esc(u.email)} isn't a member of Tech pack studio yet. Ask your tech pack admin to add you.` : `Couldn't sign you in. ${esc(e.message)}. Send this message to your admin.`}</span>`;
-        auth.signOut(); return;
-        $('#ed').innerHTML = `<p class="note" style="padding:30px">Could not load your profile: ${esc(e.message)}. Check that the Firebase rules are published.</p>`;
+        signOutWith(e.code === 'noaccess' ? `${u.email} isn't a member of Tech pack studio yet. Ask your tech pack admin to add you.` : `Couldn't sign you in. ${e.message}. Send this message to your admin.`);
       });
     }
-    else { clearInterval(beatT); profUnsub?.(); profUnsub = null; unsub.forEach(f => f()); unsub = []; loaded = false; cur = null; prof = null; team = {}; packs = {}; lsSave(); lg.hidden = false; $('#ed').innerHTML = ''; $('#pages').innerHTML = ''; }
+    else { if (outMsg) { $('#lgErr').textContent = outMsg; outMsg = ''; } clearInterval(beatT); profUnsub?.(); profUnsub = null; unsub.forEach(f => f()); unsub = []; loaded = false; cur = null; prof = null; team = {}; packs = {}; lsSave(); lg.hidden = false; $('#ed').innerHTML = ''; $('#pages').innerHTML = ''; }
   });
 }
 start();
