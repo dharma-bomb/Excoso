@@ -127,7 +127,12 @@ panel to Cloudinary — Firebase Storage is not used anywhere in this project.
 
 ## Tech pack studio (`/techpack/`)
 
-A team tool for building garment and product tech packs (T-shirts, polos,
+A team tool for building garment and product tech packs. PDF page order:
+flat sketch → bill of materials (with item photos) → one page per colourway →
+artwork placement & details → construction details → size breakup & size
+chart (with size chart images). Images can be cropped when added.
+
+It builds tech packs (T-shirts, polos,
 hoodies, jackets, caps, bags, umbrellas and more) with flat sketches,
 measurement charts, to-scale artwork, design-detail photos, materials,
 packaging, quantities and costing, exported as a vector PDF.
