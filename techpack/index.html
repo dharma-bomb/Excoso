@@ -251,6 +251,30 @@ table.ed th{padding:8px 4px}
 select.mini{min-height:34px;width:auto;font-size:14px;padding:4px 8px}
 [data-drop].act{outline:2px solid #9fb6cf;outline-offset:2px}
 .card.det.act{outline-color:var(--acc)}
+.hl-f>span{color:var(--pri)!important}.hl-f input{border-color:#9fb6cf;background:#f6f9fc;font-weight:700}
+.qchk{min-height:44px;display:flex;align-items:center;gap:8px;font-size:15px}.qchk .ok{color:#1f8a4c;font-weight:600}.qchk .warn{color:#b45309;font-weight:600;background:#fff4e5;padding:2px 8px;border-radius:6px}
+.cwg{display:grid;grid-template-columns:170px minmax(0,1fr);gap:18px;align-items:start}
+.cwsk{border:1px solid var(--line);border-radius:12px;background:#fff;padding:6px}.cwsk svg{width:100%;height:auto;display:block}
+@media(max-width:700px){.cwg{grid-template-columns:1fr}.cwsk{max-width:200px}}
+.prt{margin-bottom:8px;flex-wrap:nowrap}.prt input{min-height:38px;padding:6px 8px;font-size:14px;background:#fff}.prt input[type=color]{width:40px;flex:none}
+td.cwn{white-space:nowrap;font-weight:600;padding-right:12px}td.cwn i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid #c9d3df;vertical-align:-2px;margin-right:7px}
+.bomt td:first-child{width:86px}
+.bomt td:nth-child(2) input{min-width:140px}.bomt td:nth-child(4) input,.bomt td:nth-child(5) input{min-width:110px}
+.bimg{position:relative;width:76px;height:60px;border:1.5px dashed #c9d3df;border-radius:8px;background:#fff;display:grid;place-items:center;overflow:hidden;font-size:12px;color:var(--mut);text-align:center}
+.bimg img{max-width:100%;max-height:100%;object-fit:contain}.bimg input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0}.bimg:hover{border-color:var(--pri)}
+.bact{display:flex;gap:4px;align-items:center;margin-top:4px}.bact .btn{min-height:28px;padding:0 8px;font-size:12px}.bact .x{width:28px;height:28px}
+tr[data-drop].act{outline:2px solid #9fb6cf}
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;align-items:start}
+.chimg{display:grid;gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px;background:#f8fafc}.chimg input:not([type]){min-height:38px;font-size:14px;background:#fff}
+.drop.sm{height:150px}.addch{justify-content:center;min-height:56px;border-style:dashed}
+.crop{display:flex;justify-content:center;background:#f1f4f8;border-radius:12px;padding:12px}
+.cwrap{position:relative;display:inline-block;line-height:0;user-select:none;touch-action:none}
+.cwrap img{max-width:100%;max-height:58vh;display:block}
+.cbox{position:absolute;border:2px solid #fff;outline:1px solid rgba(0,0,0,.4);box-shadow:0 0 0 9999px rgba(10,20,35,.45);cursor:move;touch-action:none}
+.cbox i{position:absolute;width:16px;height:16px;background:#fff;border:2px solid var(--pri);border-radius:3px}
+.cbox i[data-h=nw]{left:-9px;top:-9px;cursor:nwse-resize}.cbox i[data-h=ne]{right:-9px;top:-9px;cursor:nesw-resize}.cbox i[data-h=sw]{left:-9px;bottom:-9px;cursor:nesw-resize}.cbox i[data-h=se]{right:-9px;bottom:-9px;cursor:nwse-resize}
+.ars .btn.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.dlg .crop+.ars{flex-wrap:wrap}
 </style>
 <div id="svgh" aria-hidden="true"></div>
 
@@ -260,10 +284,10 @@ select.mini{min-height:34px;width:auto;font-size:14px;padding:4px 8px}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="../js/firebase-config.js"></script>
 <script src="../js/cloudinary-config.js"></script>
-<script src="logo.js?v=20261218a"></script>
+<script src="logo.js?v=20261219a"></script>
 <script>document.getElementById('lgLogo').src = DEFAULT_LOGO;</script>
-<script src="data.js?v=20261218a"></script>
-<script src="app.js?v=20261218a"></script>
+<script src="data.js?v=20261219a"></script>
+<script src="app.js?v=20261219a"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js"></script>

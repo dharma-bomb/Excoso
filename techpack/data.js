@@ -13,7 +13,6 @@ const GSM = ['140','150','160','180','200','220','240','260','280','300','320','
 
 const appF = (fab, gsm, knit, extra) => [
   F('fabric','Fabric', fab, KNIT), F('gsm','Fabric GSM', gsm, GSM),
-  F('knit','Knit / weave', knit, ['Single jersey','Pique','Honeycomb pique','Interlock','Rib','Waffle','Fleece (3-thread)','French terry (loopknit)','Woven poplin','Oxford','Twill']),
   F('fit','Fit','Regular fit',['Regular fit','Slim fit','Oversized','Relaxed','Boxy','Unisex','Women\'s fit']),
   ...extra,
   F('wash','Wash / finish','Bio-wash, pre-shrunk',['Bio-wash, pre-shrunk','Enzyme wash','Silicon softener','Garment wash','Stone wash','Anti-pilling','Moisture wicking','Anti-microbial','None']),

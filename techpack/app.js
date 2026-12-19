@@ -53,8 +53,8 @@ function logAct(action, t, detail = '') {
   return ACOL().add({ uid: me.uid, name: prof.name || me.email, email: me.email, action, tpId: t?.id || '', tpName: tpLabel(t), detail: String(detail || '').slice(0, 300), ts: Date.now() }).catch(() => { });
 }
 /* section-level edit tracking, logged in batches */
-const SECN = { info: 'Overview', spec: 'Specs', xspec: 'Specs', col: 'Colours & sketch', img: 'Colours & sketch', meas: 'Measurements', unit: 'Measurements', base: 'Measurements', frac: 'Measurements', dual: 'Measurements', sizes: 'Measurements', brand: 'Artwork', details: 'Details', bom: 'Materials', cons: 'Construction', pack: 'Packaging', qty: 'Quantity', cost: 'Costing', notes: 'Notes & approval', appr: 'Notes & approval', revs: 'Notes & approval' };
-const SECID = { 's-info': 'Overview', 's-spec': 'Specs', 's-col': 'Colours & sketch', 's-meas': 'Measurements', 's-brand': 'Artwork', 's-det': 'Details', 's-bom': 'Materials', 's-cons': 'Construction', 's-pack': 'Packaging', 's-qty': 'Quantity', 's-cost': 'Costing', 's-notes': 'Notes & approval' };
+const SECN = { info: 'Overview', spec: 'Specs', xspec: 'Specs', col: 'Flat sketch', img: 'Flat sketch', meas: 'Size chart', unit: 'Size chart', base: 'Size chart', frac: 'Size chart', dual: 'Size chart', sizes: 'Size chart', chartImgs: 'Size chart', brand: 'Artwork', details: 'Details', bom: 'BOM', cons: 'Construction', pack: 'Packaging', qty: 'Colourways / size breakup', notes: 'Notes & approval', appr: 'Notes & approval', revs: 'Notes & approval' };
+const SECID = { 's-info': 'Overview', 's-spec': 'Specs', 's-col': 'Flat sketch', 's-bom': 'BOM', 's-cw': 'Colourways', 's-brand': 'Artwork', 's-cons': 'Construction', 's-det': 'Details', 's-pack': 'Packaging', 's-size': 'Size breakup & chart', 's-notes': 'Notes & approval' };
 let edits = {}, editT = null;
 function noteEdit(sec) { if (!cur || !sec) return; (edits[cur.id] ||= { t: cur, s: new Set() }).s.add(sec); edits[cur.id].t = cur; clearTimeout(editT); editT = setTimeout(flushEdits, 120000); }
 function flushEdits() { clearTimeout(editT); Object.values(edits).forEach(e => logAct('edit', e.t, 'Edited ' + [...e.s].join(', '))); edits = {}; }
@@ -129,7 +129,7 @@ function toData(url) {
     im.onerror = () => res(null); im.src = url;
   });
 }
-const preload = t => Promise.all([settings.logo, t.img.f, t.img.b, ...t.brand.map(b => b.img), ...t.details.map(d => d.img)].filter(u => typeof u === 'string' && u.startsWith('https://')).map(toData));
+const preload = t => Promise.all([settings.logo, t.img.f, t.img.b, ...t.brand.map(b => b.img), ...t.details.map(d => d.img), ...t.bom.map(b => b.img), ...(t.chartImgs || []).map(c => c.img)].filter(u => typeof u === 'string' && u.startsWith('https://')).map(toData));
 
 /* ===== model ===== */
 function productParts(p, unit, frac = settings.frac ?? true) {
@@ -161,7 +161,7 @@ function newTP(pid) {
     info: { tpNo: nextNo(), style: '', styleNo: '', client: '', season: '', po: '', date: today(), delivery: '', rev: 'R0', status: 'Draft', prepared: '', merch: '', vendor: '', desc: '' },
     col: { body: '#ffffff', bodyName: 'White', bodyPms: '', acc: '#12304e', accName: 'Navy', accPms: '', alt: false },
     img: { f: '', b: '' }, frac: settings.frac ?? true, dual: false, brand: [], details: [],
-    qty: [{ name: 'White', hex: '#ffffff', q: Object.fromEntries(pp.sizes.map(s => [s, ''])) }],
+    qty: [newCW({ col: { acc: '#12304e', accName: 'Navy' } }, pp.sizes, { name: 'White', hex: '#ffffff' })], chartImgs: [],
     cost: { cmt: '', pack: '', freight: '', ovh: '10', margin: '20', cur: '₹', show: false },
     notes: '', appr: { prep: '', check: '', client: '' }, revs: [{ r: 'R0', date: today(), desc: 'First issue' }]
   };
@@ -177,18 +177,25 @@ function sample() {
   ];
   t.details = ['Fabric', 'Neckline', 'Stitch type', 'Main label', 'Size label'].map(c => newDet(t, c));
   t.details[1].notes = 'Rib must lie flat, no puckering at shoulder join. Neck stretch min 62 cm.';
-  t.qty = [{ name: 'Optic white', hex: '#ffffff', q: { XS: '10', S: '40', M: '80', L: '90', XL: '50', '2XL': '20', '3XL': '10' } }];
+  t.qty = [newCW(t, t.sizes, { name: 'Optic white', hex: '#ffffff', pms: '11-0601 TCX', trim: '#12304e', trimName: 'Navy rib', trimPms: '19-4027 TCX', q: { XS: '10', S: '40', M: '80', L: '90', XL: '50', '2XL': '20', '3XL': '10' } }),
+    newCW(t, t.sizes, { name: 'Navy', hex: '#1f2a44', pms: '19-4027 TCX', trim: '#ffffff', trimName: 'White rib', trimPms: '11-0601 TCX', parts: [{ part: 'Sewing thread', hex: '#1f2a44', name: 'Navy', pms: 'Coats 1234' }], q: { XS: '10', S: '30', M: '60', L: '70', XL: '40', '2XL': '20', '3XL': '10' } })];
+  t.info.totalQty = '540';
   t.bom.forEach((b, i) => b.cost = ['72', '6', '2', '4', '1', '1', '3', '1.5'][i] || '');
   t.cost = { cmt: '28', pack: '4', freight: '6', ovh: '10', margin: '20', cur: '₹', show: false };
   t.sample = true;
   return t;
 }
+function newCW(t, sizes, o = {}) { return { name: '', hex: '#cccccc', pms: '', trim: hex(t.col?.acc || '#12304e'), trimName: t.col?.accName || '', trimPms: '', parts: [], q: Object.fromEntries(sizes.map(s => [s, ''])), ...o }; }
+const totQ = t => num(t.info?.totalQty) || calc(t).qty;
 function fix(t) {
   const d = newTP(t.product || 'tee');
   for (const k of Object.keys(d)) if (t[k] == null) t[k] = d[k];
   for (const k of ['info', 'col', 'img', 'cost', 'appr', 'pack']) t[k] = { ...d[k], ...t[k] };
   if (!t.unit) t.unit = 'cm';
   t.brand = t.brand.map(b => ({ ...newBrand(b.place, b.method), ...b, cols: Array.isArray(b.cols) ? b.cols : [] }));
+  t.qty = (Array.isArray(t.qty) ? t.qty : []).map(q => ({ ...newCW(t, t.sizes || []), trim: hex(t.col?.acc), ...q, parts: Array.isArray(q.parts) ? q.parts : [], q: q.q || {} }));
+  t.chartImgs = Array.isArray(t.chartImgs) ? t.chartImgs : [];
+  t.bom = (t.bom || []).map(b => ({ img: '', ...b }));
   t.details = (Array.isArray(t.details) ? t.details : []).map(d => ({ ...newDet(t, d.cat || 'Other'), pv: '', px: null, py: null, ...d }));
   return t;
 }
@@ -252,7 +259,7 @@ function pill(x, y, txt, col, fs = 8.5) {
 }
 function sketchSVG(t, view, o = {}) {
   const p = PR(t.product);
-  let s = p.sk(hex(t.col.body), hex(t.col.acc), view === 'b', t).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+  let s = p.sk(hex(o.col?.body || t.col.body), hex(o.col?.acc || t.col.acc), view === 'b', t).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
   if (o.art) for (const a of artBoxes(t, view)) {
     const im = img(a.b.img);
     if (im && !o.pdf) s += `<image href="${im}" x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" preserveAspectRatio="xMidYMid meet"/>`;
@@ -276,8 +283,9 @@ function sketchSVG(t, view, o = {}) {
 }
 function sketchBox(t, v, o) { const own = img(t.img[v]); return own ? `<img src="${own}" alt="" style="max-width:100%;max-height:340px">` : sketchSVG(t, v, o); }
 function refreshSketch() {
+  cur.qty.forEach((q, i) => { const e = $('#skc-' + i); if (e) e.innerHTML = sketchBox(cur, 'f', { col: { body: q.hex, acc: q.trim }, art: 1 }); });
   for (const v of ['f', 'b']) {
-    const a = $('#ske-' + v); if (a) a.innerHTML = sketchBox(cur, v, { art: 1, artDims: 1, pins: 1 });
+    const a = $('#ske-' + v); if (a) a.innerHTML = sketchBox(cur, v, { pins: 1 });
     const b = $('#ska-' + v); if (b) b.innerHTML = sketchBox(cur, v, { art: 1, artDims: 1 });
     const c = $('#skm-' + v); if (c) c.innerHTML = sketchBox(cur, v, { dims: 1 });
   }
@@ -307,19 +315,21 @@ function renderBar() {
 }
 
 /* ===== editor ===== */
-const SECS = [['s-info', 'Overview'], ['s-spec', 'Specs'], ['s-col', 'Colours & sketch'], ['s-meas', 'Measurements'], ['s-brand', 'Artwork'], ['s-det', 'Details'], ['s-bom', 'Materials'], ['s-cons', 'Construction'], ['s-pack', 'Packaging'], ['s-qty', 'Quantity'], ['s-cost', 'Costing'], ['s-notes', 'Notes & approval']];
+const SECS = [['s-info', 'Overview'], ['s-spec', 'Specs'], ['s-col', 'Flat sketch'], ['s-bom', 'BOM'], ['s-cw', 'Colourways'], ['s-brand', 'Artwork'], ['s-cons', 'Construction'], ['s-det', 'Details'], ['s-pack', 'Packaging'], ['s-size', 'Size breakup & chart'], ['s-notes', 'Approval']];
+const cropBtn = (tg, l = 'Crop') => `<button type="button" class="btn sm" data-a="crop" data-t="${tg}">${l}</button>`;
 function renderEditor() {
   const p = PR(cur.product), t = cur, sz = t.sizes, U = t.unit;
   const placeOpts = [...Object.keys(p.place), 'Other'];
   const letters = Object.fromEntries(dimsOf(t).map(d => [d.name, d.L]));
   const vw = views(t.product);
   let h = `<nav class="nav scroll" aria-label="Sections">${SECS.map(([a, b]) => `<a href="#${a}" data-go="${a}">${b}</a>`).join('')}</nav>`;
-  h += `<p class="tip">Fill the sections from top to bottom. <b>Click a section title</b> to fold it away.</p>`;
+  h += `<p class="tip">The PDF follows this order: <b>Flat sketch → BOM → Colourways → Artwork → Construction → Size breakup & chart</b>. Click a section title to fold it.</p>`;
   if (t.sample) h += `<p class="note" style="margin:14px 0 0"><span class="tag">Sample content</span> A filled-in example. Edit it, or press New to start fresh.</p>`;
 
   h += `<section class="sec" id="s-info"><h2>${esc(p.name)} tech pack</h2><p class="h">Basic details shown on <b>every page header</b> of the PDF.</p><div class="g">
     ${fld('info.tpNo', 'Tech pack no')}${fld('info.style', 'Style name', { ph: 'e.g. Pegasus crew tee' })}${fld('info.styleNo', 'Style / article no')}
     ${fld('info.client', 'Client / brand')}${fld('info.season', 'Season / event')}${fld('info.po', 'PO / order ref')}
+    <label class="f hl-f"><span>Total order quantity (pcs)</span><input id="k-info-totalQty" data-k="info.totalQty" inputmode="numeric" value="${esc(t.info.totalQty || '')}" placeholder="e.g. 1500"></label>
     ${fld('info.date', 'Issue date', { t: 'date' })}${fld('info.delivery', 'Delivery date', { t: 'date' })}${fld('info.status', 'Status', { sel: STATUS })}
     ${fld('info.rev', 'Revision')}${fld('info.prepared', 'Prepared by')}${fld('info.merch', 'Merchandiser')}
     ${fld('info.vendor', 'Factory / vendor')}${fld('info.desc', 'Product description', { ta: 2, w: 1 })}</div></section>`;
@@ -329,7 +339,7 @@ function renderEditor() {
     ${t.xspec.map((x, i) => `<div class="row" style="margin-top:10px"><div style="flex:1">${fld(`xspec.${i}.l`, 'Spec name')}</div><div style="flex:2">${fld(`xspec.${i}.v`, 'Value')}</div>${xb('xspec', i, 'Remove spec')}</div>`).join('')}
     <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addX">+ Add custom spec</button></div></section>`;
 
-  h += `<section class="sec" id="s-col"><h2>Colours & sketch</h2><p class="h">The flat sketch takes <b>your colours</b>. Upload your own sketch or photo to replace it.</p>
+  h += `<section class="sec" id="s-col"><h2>Flat sketch</h2><p class="h"><b>PDF page 1.</b> The flat sketch in your main colours, with design-detail pins. Upload your own sketch or photo to replace it.</p>
     <div class="g">
       <label class="f"><span>Main / body colour</span><div class="swr"><input type="color" data-k="col.body" id="k-col-body" value="${hex(t.col.body)}" aria-label="Body colour"><input data-k="col.bodyName" id="k-col-bodyName" value="${esc(t.col.bodyName)}" placeholder="Colour name"></div></label>
       ${fld('col.bodyPms', 'Pantone / colour code', { ph: 'e.g. 19-4027 TCX' })}
@@ -338,9 +348,69 @@ function renderEditor() {
       ${t.product === 'umbrella' ? `<label class="f row" style="flex-direction:row;align-items:center"><input type="checkbox" data-k="col.alt" id="k-col-alt"${t.col.alt ? ' checked' : ''}><span>Alternate panel colours</span></label>` : ''}
     </div>
     <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc" data-drop="sk:${v}"><div class="lbl">${vw[i]}</div><div class="skw" id="ske-${v}"></div>
-      <div class="row" style="justify-content:center;margin-top:8px">${fileBtn('sk', v, t.img[v] ? 'Replace image' : 'Upload own')}${t.img[v] ? `<button type="button" class="btn sm dan" data-a="rmSk" data-i="${v}">Use auto sketch</button>` : ''}</div></div>`).join('')}</div></section>`;
+      <div class="row" style="justify-content:center;margin-top:8px">${fileBtn('sk', v, t.img[v] ? 'Replace image' : 'Upload own')}${t.img[v] ? cropBtn('sk:' + v) + `<button type="button" class="btn sm dan" data-a="rmSk" data-i="${v}">Use auto sketch</button>` : ''}</div></div>`).join('')}</div></section>`;
 
-  h += `<section class="sec" id="s-meas"><h2>Measurements</h2><p class="h">Each lettered point is highlighted on the sketch with its ${esc(t.base)} value. Type inches as decimals or fractions, like <b>27 5/8</b>.</p>
+  h += `<section class="sec" id="s-bom"><h2>Bill of materials</h2><p class="h"><b>PDF page 2.</b> Fabrics, trims, labels and packing items per piece. <b>Add a photo</b> to any item: click its image box, or click the row and paste.</p>
+    <div class="scroll"><table class="ed bomt"><thead><tr><th>Image</th><th>Item</th><th>Description</th><th>Colour</th><th>Supplier</th><th>Qty</th><th>Unit</th><th></th></tr></thead><tbody>
+    ${t.bom.map((b, i) => `<tr data-drop="bom:${i}"><td><div class="bimg">${img(b.img) ? `<img src="${img(b.img)}" alt="">` : '<span>+ Photo</span>'}<input type="file" accept="image/*" data-up="bom" data-i="${i}" aria-label="Photo for ${esc(b.item || 'item')}"></div>${img(b.img) ? `<div class="bact">${cropBtn('bom:' + i)}<button type="button" class="x" data-a="rmBimg" data-i="${i}" aria-label="Remove photo">×</button></div>` : ''}</td>${cell(`bom.${i}.item`, '', 'Item')}${cell(`bom.${i}.desc`, 'pom', 'Description')}${cell(`bom.${i}.color`, '', 'Colour')}${cell(`bom.${i}.supplier`, '', 'Supplier')}${cell(`bom.${i}.qty`, 'n', 'Qty', 'decimal')}${cell(`bom.${i}.unit`, 'n', 'Unit')}<td>${xb('bom', i, 'Remove item')}</td></tr>`).join('')}
+    </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addBom">+ Add material</button></div></section>`;
+
+  h += `<section class="sec" id="s-cw"><h2>Colourways</h2><p class="h"><b>One PDF page per colourway.</b> Each page shows the sketch in that colourway with its colour list. Add as many as you need.</p>
+    ${t.qty.map((q, i) => `<div class="card"><h4><span class="num">${i + 1}</span>${esc(q.name || 'Colourway ' + (i + 1))}${xb('qty', i, 'Remove colourway')}</h4>
+      <div class="cwg"><div class="cwsk" id="skc-${i}"></div><div><div class="g">
+      ${fld(`qty.${i}.name`, 'Colourway name', { ph: 'e.g. Navy / White' })}
+      <label class="f"><span>Body colour</span><div class="swr"><input type="color" data-k="qty.${i}.hex" id="k-qty-${i}-hex" value="${hex(q.hex)}" aria-label="Body colour">${`<input data-k="qty.${i}.pms" id="k-qty-${i}-pms" value="${esc(q.pms || '')}" placeholder="Pantone / code">`}</div></label>
+      <label class="f"><span>Trim colour</span><div class="swr"><input type="color" data-k="qty.${i}.trim" id="k-qty-${i}-trim" value="${hex(q.trim || t.col.acc)}" aria-label="Trim colour"><input data-k="qty.${i}.trimName" id="k-qty-${i}-trimName" value="${esc(q.trimName || '')}" placeholder="Trim name"></div></label>
+      ${fld(`qty.${i}.trimPms`, 'Trim Pantone / code')}</div>
+      <div class="f w" style="margin-top:14px"><span>Other parts (thread, buttons, zip, print…)</span>
+      ${(q.parts || []).map((pt, j) => `<div class="row prt"><input data-k="qty.${i}.parts.${j}.part" id="k-qty-${i}-parts-${j}-part" value="${esc(pt.part)}" placeholder="Part, e.g. Buttons" style="flex:1.2"><input type="color" data-k="qty.${i}.parts.${j}.hex" id="k-qty-${i}-parts-${j}-hex" value="${hex(pt.hex)}" aria-label="Colour"><input data-k="qty.${i}.parts.${j}.name" id="k-qty-${i}-parts-${j}-name" value="${esc(pt.name)}" placeholder="Colour name" style="flex:1"><input data-k="qty.${i}.parts.${j}.pms" id="k-qty-${i}-parts-${j}-pms" value="${esc(pt.pms)}" placeholder="Pantone / code" style="flex:1">${xb('part', i, 'Remove part', j)}</div>`).join('')}
+      <div><button type="button" class="btn sm" data-a="addPart" data-i="${i}">+ Part</button></div></div></div></div></div>`).join('') || '<p class="note">No colourways yet.</p>'}
+    <button type="button" class="btn sm pri" data-a="addQ">+ Add colourway</button></section>`;
+
+  const f = scaleF(t);
+  h += `<section class="sec" id="s-brand"><h2>Artwork placement & details</h2><p class="h">Upload each design and give its <b>width and height</b>. It is drawn on the product at true scale${f ? '' : ' (approximate for this product)'}, with its size marked.</p>
+    <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc"><div class="lbl">${vw[i]}</div><div class="skw" id="ska-${v}"></div></div>`).join('')}</div>
+    ${t.brand.map((b, i) => `<div class="card" data-drop="art:${i}"><h4><span class="num">${i + 1}</span>${esc(b.place === 'Other' ? (b.other || 'Other placement') : b.place)}${b.method ? ` · <span style="font-weight:500">${esc(b.method)}</span>` : ''}${xb('brand', i, 'Remove artwork')}</h4>
+      <div class="up" style="margin-bottom:12px"><div class="th">${img(b.img) ? `<img src="${img(b.img)}" alt="">` : 'No artwork'}</div>${fileBtn('art', i, img(b.img) ? 'Replace artwork' : 'Upload artwork')}${img(b.img) ? cropBtn('art:' + i) + `<button type="button" class="btn sm dan" data-a="rmArt" data-i="${i}">Remove</button>` : ''}<span class="note">Upload, drag in, or click this card and paste (Ctrl+V).</span></div>
+      <div class="g">
+      ${fld(`brand.${i}.place`, 'Placement', { sel: placeOpts, re: 1 })}
+      ${b.place === 'Other' ? fld(`brand.${i}.other`, 'Placement name') : ''}
+      ${fld(`brand.${i}.method`, 'Method', { opts: p.methods.concat(METHODS_ALL.filter(m => !p.methods.includes(m))) })}
+      ${fld(`brand.${i}.w`, `Artwork width (${U})`, { im: 'decimal', ph: U === 'inch' ? 'e.g. 3 1/2' : '' })}${fld(`brand.${i}.h`, `Artwork height (${U})`, { im: 'decimal' })}
+      ${f ? fld(`brand.${i}.dx`, `Move right + / left − (${U})`, { im: 'decimal', ph: '0' }) + fld(`brand.${i}.dy`, `Move down + / up − (${U})`, { im: 'decimal', ph: '0' }) : ''}
+      ${fld(`brand.${i}.pos`, 'Position on product', { w: 1, ph: U === 'inch' ? 'e.g. 3" below HPS, 4" from centre front' : 'e.g. 7 cm below HPS, 10 cm from centre front', opts: ['Centred, 3" below collar seam', '7" below HPS, 4" from centre front', '4" below back neck seam, centred', '2" above hem, 3" from side seam', 'Centred on panel', 'Centred on pocket'] })}
+      ${fld(`brand.${i}.colors`, 'No. of colours', { im: 'numeric' })}${fld(`brand.${i}.pms`, 'Ink / thread references', { ph: 'Pantone, Madeira, etc.' })}
+      <div class="f w"><span>Artwork colours</span><div class="chips">${b.cols.map((c, j) => `<div class="chip"><input type="color" data-k="brand.${i}.cols.${j}.hex" id="k-brand-${i}-cols-${j}-hex" value="${hex(c.hex)}" aria-label="Colour"><input data-k="brand.${i}.cols.${j}.name" id="k-brand-${i}-cols-${j}-name" value="${esc(c.name)}" placeholder="Name / Pantone">${xb('bcol', i, 'Remove colour', j)}</div>`).join('')}<button type="button" class="btn sm" data-a="addCol" data-i="${i}">+ Colour</button></div></div>
+    </div></div>`).join('') || '<p class="note">No artwork added yet.</p>'}
+    <button type="button" class="btn sm" data-a="addB">+ Add artwork / placement</button></section>`;
+
+  h += `<section class="sec" id="s-cons"><h2>Construction details</h2><p class="h"><b>One point per line.</b> Each line becomes a numbered instruction. The design details and packaging below print on the same page.</p>${fld('cons', 'Construction details', { ta: 8, w: 1 })}</section>`;
+
+  const dsetName = DSET[t.product] ? t.product : (p.cat === 'Bags' ? '_bag' : '_other');
+  h += `<section class="sec" id="s-det"><h2>Design details</h2><p class="h">A close-up for every detail: buttons, stitches, fabric, texture, collar, tipping, trims, labels… Upload, drag in, or <b>copy any image and press Ctrl+V</b>. Click the small sketch to pin where the detail is.</p>
+    <div class="row" style="margin-bottom:12px"><button type="button" class="btn sm pri" data-a="addDset" data-c="${dsetName}">Add standard details for ${esc(p.name)}</button></div>
+    <div class="chips" style="margin-bottom:16px">${Object.keys(DCAT).map(c => `<button type="button" class="btn sm" data-a="addD" data-c="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div>
+    ${t.details.map((d, i) => `<div class="card det" data-drop="det:${i}"><h4><span class="num o">D${i + 1}</span>${esc(d.cat)}${d.title ? ` · <span style="font-weight:500">${esc(d.title)}</span>` : ''}${xb('det', i, 'Remove detail')}</h4>
+      <div class="dg"><div><div class="drop">${img(d.img) ? `<img src="${img(d.img)}" alt="">` : '<span>Click to upload<br>or paste image (Ctrl+V)</span>'}<input type="file" accept="image/*" data-up="det" data-i="${i}" aria-label="Upload image for D${i + 1}"></div>${img(d.img) ? `<div class="row" style="margin-top:6px">${cropBtn('det:' + i)}<button type="button" class="btn sm dan" data-a="rmDimg" data-i="${i}">Remove image</button></div>` : ''}</div>
+      <div><div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="note">Pin on sketch</span><select data-k="details.${i}.pv" id="k-details-${i}-pv" data-re="1" class="mini">${[['', 'No pin'], ['f', views(t.product)[0]], ['b', views(t.product)[1]]].map(([v, l]) => `<option value="${v}"${d.pv === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div><div class="pinsk" id="skp-${i}" data-pin="${i}"></div></div></div>
+      <div class="g" style="margin-top:12px">${fld(`details.${i}.cat`, 'Detail type', { sel: Object.keys(DCAT), re: 1 })}${fld(`details.${i}.title`, 'Title', { ph: 'e.g. Navy tipping on collar' })}
+      ${fld(`details.${i}.spec`, 'Specification', { opts: DCAT[d.cat] || [], w: 1 })}${fld(`details.${i}.loc`, 'Location on product', { opts: DLOC })}
+      <label class="f"><span>Colour</span><div class="swr"><input type="color" data-k="details.${i}.hex" id="k-details-${i}-hex" value="${hex(d.hex)}" aria-label="Colour"><input data-k="details.${i}.colName" id="k-details-${i}-colName" value="${esc(d.colName)}" placeholder="Name / Pantone"></div></label>
+      ${fld(`details.${i}.notes`, 'How it should look — size, stitches per inch…', { ta: 2, w: 1 })}</div></div>`).join('') || '<p class="note">No details yet. Use the buttons above.</p>'}
+  </section>`;
+
+  h += `<section class="sec" id="s-pack"><h2>Labels & packaging</h2><p class="h">How each piece is <b>labelled, packed and shipped</b>.</p><div class="g">
+    ${fld('pack.main', 'Main / brand label')}${fld('pack.size', 'Size label')}${fld('pack.care', 'Care label')}${fld('pack.tag', 'Hang tag')}
+    ${fld('pack.poly', 'Individual packing')}${fld('pack.carton', 'Outer carton')}${fld('pack.per', 'Pieces per carton')}${fld('pack.note', 'Packing notes', { ta: 2, w: 1 })}</div></section>`;
+
+  h += `<section class="sec" id="s-size"><h2>Size breakup & size chart</h2><p class="h"><b>Last PDF page.</b> Quantity per colourway and size, the measurement chart and any size chart images. Type inches as decimals or fractions, like <b>27 5/8</b>.</p>
+    <div class="g" style="margin-bottom:14px"><label class="f hl-f"><span>Total order quantity (pcs)</span><input data-k="info.totalQty" id="k-info-totalQty2" inputmode="numeric" value="${esc(t.info.totalQty || '')}" placeholder="e.g. 1500"></label><div class="f"><span>Size breakup adds up to</span><div class="qchk" id="qchk"></div></div></div>
+    <h3>Size breakup</h3>
+    <div class="scroll"><table class="ed"><thead><tr><th>Colourway</th>${sz.map(s => `<th class="c">${esc(s)}</th>`).join('')}<th class="c">Total</th></tr></thead><tbody>
+    ${t.qty.map((q, i) => `<tr><td class="cwn"><i style="background:${hex(q.hex)}"></i>${esc(q.name || 'Colourway ' + (i + 1))}</td>${sz.map(s => cell(`qty.${i}.q.${s}`, 'n', s, 'numeric')).join('')}<td class="tot" data-qt="${i}"></td></tr>`).join('')}
+    <tr><td><b>Total</b></td>${sz.map((s, j) => `<td class="tot" data-qs="${j}"></td>`).join('')}<td class="tot" data-qall></td></tr>
+    </tbody></table></div>
+    <h3>Measurements</h3>
     <div class="g" style="margin-bottom:12px">${fld('unit', 'Unit', { sel: [['inch', 'Inch'], ['cm', 'Centimetre'], ['mm', 'Millimetre']], re: 1 })}
       ${U === 'inch' ? fld('frac', 'Show inches as', { sel: [['1', 'Fractions (27 5/8)'], ['', 'Decimals (27.63)']], re: 1 }) : ''}
       <label class="f"><span>Sizes (comma separated)</span><input id="k-sizes" data-sizes="1" value="${esc(sz.join(', '))}"></label>
@@ -350,67 +420,16 @@ function renderEditor() {
     <div class="scroll"><table class="ed"><thead><tr><th>Ref</th><th>Point of measure</th><th>Tol ±</th>${sz.map(s => `<th class="c${s === t.base && sz.length > 1 ? ' bs' : ''}">${esc(s)}</th>`).join('')}${sz.length > 1 ? '<th>Grade</th>' : ''}<th></th></tr></thead><tbody>
     ${t.meas.map((m, i) => `<tr><td class="ref">${letters[m.n] ? `<b>${letters[m.n]}</b>` : ''}</td>${cell(`meas.${i}.n`, 'pom', 'Point of measure')}${cell(`meas.${i}.t`, 'n', '±', 'decimal')}${sz.map(s => cell(`meas.${i}.v.${s}`, 'n' + (s === t.base && sz.length > 1 ? ' bs' : ''), s, 'decimal')).join('')}${sz.length > 1 ? cell(`meas.${i}.g`, 'n', 'grade', 'decimal') : ''}<td>${xb('meas', i, 'Remove row')}</td></tr>`).join('')}
     </tbody></table></div>
-    <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addM">+ Add measurement</button>${sz.length > 1 ? '<button type="button" class="btn sm" data-a="grade">Auto-grade from base size</button>' : ''}<button type="button" class="btn sm ghost" data-a="resetM">Reset to defaults</button></div></section>`;
-
-  const f = scaleF(t);
-  h += `<section class="sec" id="s-brand"><h2>Artwork & branding</h2><p class="h">Upload each design and give its <b>width and height</b>. It is drawn on the product at true scale${f ? '' : ' (approximate for this product)'}, with its size marked.</p>
-    <div class="sk2">${['f', 'b'].map((v, i) => `<div class="skc"><div class="lbl">${vw[i]}</div><div class="skw" id="ska-${v}"></div></div>`).join('')}</div>
-    ${t.brand.map((b, i) => `<div class="card" data-drop="art:${i}"><h4><span class="num">${i + 1}</span>${esc(b.place === 'Other' ? (b.other || 'Other placement') : b.place)}${b.method ? ` · <span style="font-weight:500">${esc(b.method)}</span>` : ''}${xb('brand', i, 'Remove artwork')}</h4>
-      <div class="up" style="margin-bottom:12px"><div class="th">${img(b.img) ? `<img src="${img(b.img)}" alt="">` : 'No artwork'}</div>${fileBtn('art', i, img(b.img) ? 'Replace artwork' : 'Upload artwork')}${img(b.img) ? `<button type="button" class="btn sm dan" data-a="rmArt" data-i="${i}">Remove</button>` : ''}<span class="note">Upload, drag in, or click this card and paste (Ctrl+V). White edges are trimmed.</span></div>
-      <div class="g">
-      ${fld(`brand.${i}.place`, 'Placement', { sel: placeOpts, re: 1 })}
-      ${b.place === 'Other' ? fld(`brand.${i}.other`, 'Placement name') : ''}
-      ${fld(`brand.${i}.method`, 'Method', { opts: p.methods.concat(METHODS_ALL.filter(m => !p.methods.includes(m))) })}
-      ${fld(`brand.${i}.w`, `Artwork width (${U})`, { im: 'decimal', ph: U === 'inch' ? 'e.g. 3 1/2' : '' })}${fld(`brand.${i}.h`, `Artwork height (${U})`, { im: 'decimal' })}
-      ${f ? fld(`brand.${i}.dx`, `Move right + / left − (${U})`, { im: 'decimal', ph: '0' }) + fld(`brand.${i}.dy`, `Move down + / up − (${U})`, { im: 'decimal', ph: '0' }) : ''}
-      ${fld(`brand.${i}.pos`, 'Position on product', { w: 1, ph: U === 'inch' ? 'e.g. 3" below HPS, 4" from centre front' : 'e.g. 7 cm below HPS, 10 cm from centre front', opts: ['Centred, 3" below collar seam', '7" below HPS, 4" from centre front', '4" below back neck seam, centred', '2" above hem, 3" from side seam', 'Centred on panel', 'Centred on pocket'] })}
-      ${fld(`brand.${i}.colors`, 'No. of colours', { im: 'numeric' })}${fld(`brand.${i}.pms`, 'Ink / thread references', { ph: 'Pantone, Madeira, etc.' })}
-      ${fld(`brand.${i}.cost`, `Cost per pc (${esc(t.cost.cur)})`, { im: 'decimal' })}
-      <div class="f w"><span>Artwork colours</span><div class="chips">${b.cols.map((c, j) => `<div class="chip"><input type="color" data-k="brand.${i}.cols.${j}.hex" id="k-brand-${i}-cols-${j}-hex" value="${hex(c.hex)}" aria-label="Colour"><input data-k="brand.${i}.cols.${j}.name" id="k-brand-${i}-cols-${j}-name" value="${esc(c.name)}" placeholder="Name / Pantone">${xb('bcol', i, 'Remove colour', j)}</div>`).join('')}<button type="button" class="btn sm" data-a="addCol" data-i="${i}">+ Colour</button></div></div>
-      ${fld(`brand.${i}.notes`, 'Notes', { w: 1, ph: 'Stitch count, ink type, finish…' })}
-    </div></div>`).join('') || '<p class="note">No artwork added yet.</p>'}
-    <button type="button" class="btn sm" data-a="addB">+ Add artwork / placement</button></section>`;
-
-  const dsetName = DSET[t.product] ? t.product : (p.cat === 'Bags' ? '_bag' : '_other');
-  h += `<section class="sec" id="s-det"><h2>Design details</h2><p class="h">A close-up for every detail: buttons, stitches, fabric, texture, collar, tipping, trims, labels… Upload, drag in, or <b>copy any image and press Ctrl+V</b> (it goes into the card you last clicked). Click the small sketch to pin where the detail is.</p>
-    <div class="row" style="margin-bottom:12px"><button type="button" class="btn sm pri" data-a="addDset" data-c="${dsetName}">Add standard details for ${esc(p.name)}</button></div>
-    <div class="chips" style="margin-bottom:16px">${Object.keys(DCAT).map(c => `<button type="button" class="btn sm" data-a="addD" data-c="${esc(c)}">+ ${esc(c)}</button>`).join('')}</div>
-    ${t.details.map((d, i) => `<div class="card det" data-drop="det:${i}"><h4><span class="num o">D${i + 1}</span>${esc(d.cat)}${d.title ? ` · <span style="font-weight:500">${esc(d.title)}</span>` : ''}${xb('det', i, 'Remove detail')}</h4>
-      <div class="dg"><div><div class="drop">${img(d.img) ? `<img src="${img(d.img)}" alt="">` : '<span>Click to upload<br>or paste image (Ctrl+V)</span>'}<input type="file" accept="image/*" data-up="det" data-i="${i}" aria-label="Upload image for D${i + 1}"></div>${img(d.img) ? `<button type="button" class="btn sm dan" data-a="rmDimg" data-i="${i}" style="margin-top:6px">Remove image</button>` : ''}</div>
-      <div><div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="note">Pin on sketch</span><select data-k="details.${i}.pv" id="k-details-${i}-pv" data-re="1" class="mini">${[['', 'No pin'], ['f', views(t.product)[0]], ['b', views(t.product)[1]]].map(([v, l]) => `<option value="${v}"${d.pv === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div><div class="pinsk" id="skp-${i}" data-pin="${i}"></div></div></div>
-      <div class="g" style="margin-top:12px">${fld(`details.${i}.cat`, 'Detail type', { sel: Object.keys(DCAT), re: 1 })}${fld(`details.${i}.title`, 'Title', { ph: 'e.g. Navy tipping on collar' })}
-      ${fld(`details.${i}.spec`, 'Specification', { opts: DCAT[d.cat] || [], w: 1 })}${fld(`details.${i}.loc`, 'Location on product', { opts: DLOC })}
-      <label class="f"><span>Colour</span><div class="swr"><input type="color" data-k="details.${i}.hex" id="k-details-${i}-hex" value="${hex(d.hex)}" aria-label="Colour"><input data-k="details.${i}.colName" id="k-details-${i}-colName" value="${esc(d.colName)}" placeholder="Name / Pantone"></div></label>
-      ${fld(`details.${i}.notes`, 'Notes — how it should look, size, stitches per inch…', { ta: 2, w: 1 })}</div></div>`).join('') || '<p class="note">No details yet. Use the buttons above.</p>'}
-  </section>`;
-
-  h += `<section class="sec" id="s-bom"><h2>Bill of materials</h2><p class="h">Fabrics, trims, labels and packing items <b>per piece</b>.</p>
-    <div class="scroll"><table class="ed"><thead><tr><th>Item</th><th>Description</th><th>Colour</th><th>Supplier</th><th>Qty</th><th>Unit</th><th>Cost (${esc(t.cost.cur)})</th><th></th></tr></thead><tbody>
-    ${t.bom.map((b, i) => `<tr>${cell(`bom.${i}.item`, '', 'Item')}${cell(`bom.${i}.desc`, 'pom', 'Description')}${cell(`bom.${i}.color`, '', 'Colour')}${cell(`bom.${i}.supplier`, '', 'Supplier')}${cell(`bom.${i}.qty`, 'n', 'Qty', 'decimal')}${cell(`bom.${i}.unit`, 'n', 'Unit')}${cell(`bom.${i}.cost`, 'n', 'Cost', 'decimal')}<td>${xb('bom', i, 'Remove item')}</td></tr>`).join('')}
-    </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addBom">+ Add material</button></div></section>`;
-
-  h += `<section class="sec" id="s-cons"><h2>Construction & quality</h2><p class="h"><b>One point per line.</b> Each line becomes a numbered instruction.</p>${fld('cons', 'Construction details', { ta: 8, w: 1 })}</section>`;
-
-  h += `<section class="sec" id="s-pack"><h2>Labels & packaging</h2><p class="h">How each piece is <b>labelled, packed and shipped</b>.</p><div class="g">
-    ${fld('pack.main', 'Main / brand label')}${fld('pack.size', 'Size label')}${fld('pack.care', 'Care label')}${fld('pack.tag', 'Hang tag')}
-    ${fld('pack.poly', 'Individual packing')}${fld('pack.carton', 'Outer carton')}${fld('pack.per', 'Pieces per carton')}${fld('pack.note', 'Packing notes', { ta: 2, w: 1 })}</div></section>`;
-
-  h += `<section class="sec" id="s-qty"><h2>Order quantity</h2><p class="h">Quantity by colourway${sz.length > 1 ? ' and size' : ''}.</p>
-    <div class="scroll"><table class="ed"><thead><tr><th></th><th>Colourway</th>${sz.map(s => `<th class="c">${esc(s)}</th>`).join('')}<th class="c">Total</th><th></th></tr></thead><tbody>
-    ${t.qty.map((q, i) => `<tr><td><input type="color" data-k="qty.${i}.hex" id="k-qty-${i}-hex" value="${hex(q.hex)}" aria-label="Colour" style="width:44px;min-height:38px"></td>${cell(`qty.${i}.name`, '', 'Colour name')}${sz.map(s => cell(`qty.${i}.q.${s}`, 'n', s, 'numeric')).join('')}<td class="tot" data-qt="${i}"></td><td>${xb('qty', i, 'Remove colourway')}</td></tr>`).join('')}
-    <tr><td></td><td><b>Total</b></td>${sz.map((s, j) => `<td class="tot" data-qs="${j}"></td>`).join('')}<td class="tot" data-qall></td><td></td></tr>
-    </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addQ">+ Add colourway</button></div></section>`;
-
-  h += `<section class="sec" id="s-cost"><h2>Costing</h2><p class="h">Materials come from the BOM, branding from each artwork. <b>Internal by default</b>, tick the box to include it in the PDF.</p><div class="g">
-    ${fld('cost.cur', 'Currency', { sel: ['₹', '$', '€', '£', 'AED'], re: 1 })}${fld('cost.cmt', 'Making / CMT per pc', { im: 'decimal' })}${fld('cost.pack', 'Packing per pc', { im: 'decimal' })}
-    ${fld('cost.freight', 'Freight per pc', { im: 'decimal' })}${fld('cost.ovh', 'Overhead %', { im: 'decimal' })}${fld('cost.margin', 'Margin %', { im: 'decimal' })}
-    <label class="f row w" style="flex-direction:row;align-items:center"><input type="checkbox" data-k="cost.show" id="k-cost-show"${t.cost.show ? ' checked' : ''}><span>Include costing in the PDF</span></label></div>
-    <div class="calc" id="calc"></div></section>`;
+    <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addM">+ Add measurement</button>${sz.length > 1 ? '<button type="button" class="btn sm" data-a="grade">Auto-grade from base size</button>' : ''}<button type="button" class="btn sm ghost" data-a="resetM">Reset to defaults</button></div>
+    <h3>Size chart images</h3><p class="note" style="margin:0 0 10px">Add a size chart, how-to-measure guide or spec photo. Upload, or click here and paste.</p>
+    <div class="charts" data-drop="chart:new">${t.chartImgs.map((c, i) => `<div class="chimg" data-drop="chart:${i}"><div class="drop sm">${img(c.img) ? `<img src="${img(c.img)}" alt="">` : '<span>Click to upload</span>'}<input type="file" accept="image/*" data-up="chart" data-i="${i}" aria-label="Size chart image"></div>
+      <input data-k="chartImgs.${i}.cap" id="k-chartImgs-${i}-cap" value="${esc(c.cap || '')}" placeholder="Caption, e.g. How to measure"><div class="row">${img(c.img) ? cropBtn('chart:' + i) : ''}<button type="button" class="btn sm dan" data-a="chart" data-i="${i}">Remove</button></div></div>`).join('')}
+      <label class="btn sm file addch">+ Add size chart image<input type="file" accept="image/*" data-up="chart" data-i="new"></label></div></section>`;
 
   h += `<section class="sec" id="s-notes"><h2>Notes & approval</h2><p class="h">Special instructions, <b>sign-off names</b> and revision history.</p><div class="g">
     ${fld('notes', 'General notes / special instructions', { ta: 4, w: 1 })}
     ${fld('appr.prep', 'Prepared by (sign-off)')}${fld('appr.check', 'Checked by')}${fld('appr.client', 'Client approval')}</div>
-    <h3 style="font-size:15px;margin:20px 0 6px">Revision history</h3>
+    <h3>Revision history</h3>
     <div class="scroll"><table class="ed"><thead><tr><th>Rev</th><th>Date</th><th>Change</th><th></th></tr></thead><tbody>
     ${t.revs.map((r, i) => `<tr>${cell(`revs.${i}.r`, 'n', 'Rev')}<td><input type="date" data-k="revs.${i}.date" id="k-revs-${i}-date" value="${esc(r.date)}" aria-label="Date"></td>${cell(`revs.${i}.desc`, 'pom', 'What changed')}<td>${xb('revs', i, 'Remove revision')}</td></tr>`).join('')}
     </tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-a="addR">+ Add revision</button></div>
@@ -442,6 +461,8 @@ function calc(t) {
 }
 const money = (n, c) => `${c || '₹'} ${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 function updateCalc() {
+  const qc = $('#qchk'); if (qc) { const sum = calc(cur).qty, tq = num(cur.info.totalQty); qc.innerHTML = `<b>${sum.toLocaleString('en-IN')} pcs</b>${tq ? (sum === tq ? ' <span class="ok">✓ matches the total</span>' : ` <span class="warn">${sum < tq ? (tq - sum).toLocaleString('en-IN') + ' still to assign' : (sum - tq).toLocaleString('en-IN') + ' more than the total'}</span>`) : ''}`; }
+  $$('#k-info-totalQty,#k-info-totalQty2').forEach(e => { if (e !== document.activeElement && e.value !== (cur.info.totalQty || '')) e.value = cur.info.totalQty || ''; });
   const t = cur, c = calc(t), cu = t.cost.cur, el = $('#calc');
   if (el) el.innerHTML = [['Materials / pc', money(c.mat, cu)], ['Branding / pc', money(c.br, cu)], ['Overhead / pc', money(c.ovh, cu)], ['Cost / pc', money(c.unit, cu)], ['Selling price / pc', money(c.price, cu), 1], ['Order value', money(c.order, cu), 1]].map(([a, b, x]) => `<div${x ? ' class="big"' : ''}><span>${a}</span><b>${b}</b></div>`).join('');
   t.qty.forEach((q, i) => { const e = document.querySelector(`[data-qt="${i}"]`); if (e) e.textContent = t.sizes.reduce((a, z) => a + num(q.q?.[z]), 0).toLocaleString('en-IN'); });
@@ -493,66 +514,75 @@ async function buildPDF(t) {
     if (o.art) for (const a of artBoxes(t, view)) if (img(a.b.img)) fitImg(doc, a.b.img, dx + (a.x - vb[0]) * sc, dy + (a.y - vb[1]) * sc, a.w * sc, a.h * sc);
   }
 
-  /* overview */
-  h3('Overview');
-  kv([...pairs([['Product', P.name], ['Style name', I.style], ['Style / article no', I.styleNo], ['Client / brand', I.client], ['Season / event', I.season], ['PO / order ref', I.po], ['Issue date', fmtD(I.date)], ['Delivery date', fmtD(I.delivery)], ['Status', I.status], ['Revision', I.rev], ['Prepared by', I.prepared], ['Merchandiser', I.merch], ['Factory / vendor', I.vendor], ['Total quantity', c.qty ? c.qty.toLocaleString('en-IN') + ' pcs' : '']]), ...(I.desc ? [[['Description', I.desc]]] : [])]);
-
-  /* design */
+  const page = () => { if (y > TOP + 1) { doc.addPage(); y = TOP; } };
+  const tq = totQ(t), sumQ = c.qty;
+  const swatchRow = items => {
+    let sx = M;
+    for (const [hx, l, n, pm] of items) {
+      const lab = T(`${l}: ${n || '-'}`); font('bold', 7.5); const w1 = doc.getTextWidth(lab); font('normal', 6.8); const w2 = doc.getTextWidth(T(pm || ''));
+      const w = 8 + Math.max(w1, w2) + 6; if (sx + w > M + CW) { sx = M; y += 10; }
+      doc.setFillColor(...rgb(hx)); doc.setDrawColor(...C.line); doc.roundedRect(sx, y, 6, 6, 1, 1, 'FD');
+      font('bold', 7.5); doc.text(lab, sx + 8, y + 2.6); if (pm) { font('normal', 6.8, C.grey); doc.text(T(pm), sx + 8, y + 5.6); }
+      sx += w;
+    }
+    y += 12;
+  };
   const bw = (CW - 5) / 2, bh = bw * VBD[3] / VBD[2] * 0.95 + 8;
-  h3('Design & artwork placement', [t.brand.length ? `artwork drawn to scale, sizes in ${U}` : '', t.details.some(d => d.pv) ? 'D = design detail (see details page)' : ''].filter(Boolean).join('  ·  '), bh + 22);
-  await sketch('f', M, y, bw, bh, { art: 1, artDims: 1, pins: 1 }); await sketch('b', M + bw + 5, y, bw, bh, { art: 1, artDims: 1, pins: 1 });
-  y += bh + 4;
-  const sw = [[t.col.body, 'Main', t.col.bodyName, t.col.bodyPms], [t.col.acc, 'Trim', t.col.accName, t.col.accPms], ...t.qty.filter(q => q.name).map(q => [q.hex, 'Colourway', q.name, ''])];
-  let sx = M;
-  for (const [hx, l, n, pm] of sw) {
-    const lab = T(`${l}: ${n || '-'}`); font('bold', 7.5); const w1 = doc.getTextWidth(lab); font('normal', 6.8); const w2 = doc.getTextWidth(T(pm));
-    const w = 8 + Math.max(w1, w2) + 6; if (sx + w > M + CW) { sx = M; y += 10; }
-    doc.setFillColor(...rgb(hx)); doc.setDrawColor(...C.line); doc.roundedRect(sx, y, 6, 6, 1, 1, 'FD');
-    font('bold', 7.5); doc.text(lab, sx + 8, y + 2.6); if (pm) { font('normal', 6.8, C.grey); doc.text(T(pm), sx + 8, y + 5.6); }
-    sx += w;
-  }
-  y += 13;
 
-  /* specs */
+  /* 1. FLAT SKETCH (with overview + specs) */
+  h3('Overview');
+  kv([...pairs([['Product', P.name], ['Style name', I.style], ['Style / article no', I.styleNo], ['Client / brand', I.client], ['Season / event', I.season], ['PO / order ref', I.po], ['Total order quantity', tq ? tq.toLocaleString('en-IN') + ' pcs' : ''], ['Status', I.status], ['Issue date', fmtD(I.date)], ['Delivery date', fmtD(I.delivery)], ['Prepared by', I.prepared], ['Merchandiser', I.merch], ['Factory / vendor', I.vendor], ['Revision', I.rev]]), ...(I.desc ? [[['Description', I.desc]]] : [])]);
+  h3('Flat sketch', t.details.some(d => d.pv) ? 'D = design detail (see construction page)' : '', bh + 22);
+  await sketch('f', M, y, bw, bh, { pins: 1 }); await sketch('b', M + bw + 5, y, bw, bh, { pins: 1 });
+  y += bh + 4;
+  swatchRow([[t.col.body, 'Main', t.col.bodyName, t.col.bodyPms], [t.col.acc, 'Trim', t.col.accName, t.col.accPms]]);
   const specs = [...P.fields.map(f => [f.l, t.spec[f.k]]), ...t.xspec.filter(x => x.l || x.v).map(x => [x.l, x.v])].filter(r => r[1]);
   if (specs.length) { h3('Product specifications'); kv(pairs(specs)); }
 
-  /* points of measure */
-  const dm = dimsOf(t), Lm = Object.fromEntries(dm.map(d => [d.name, d.L]));
-  if (t.meas.length) {
-    doc.addPage(); y = TOP;
-    const hasB = dm.some(d => d.view === 'b');
-    h3('Points of measure', `highlighted at base size ${sz.length > 1 ? t.base : ''} · all values in ${U === 'inch' ? 'inches' : U}`);
-    const dh2 = (hasB ? bw : CW * 0.62) * VB[3] / VB[2] + 4;
-    if (hasB) { await sketch('f', M, y, bw, dh2, { dims: 1 }); await sketch('b', M + bw + 5, y, bw, dh2, { dims: 1 }); }
-    else { const w = CW * 0.62; await sketch('f', M + (CW - w) / 2, y, w, dh2, { dims: 1 }); }
-    y += dh2 + 6;
-    h3('Measurement chart', `${U === 'inch' ? 'inches' : U}${t.dual ? ` (${secU} below each value)` : ''} · tolerance ±`);
-    const bi = sz.indexOf(t.base);
-    tbl({
-      head: [['Ref', 'Point of measure', 'Tol ±', ...sz]],
-      body: t.meas.map(m => [Lm[m.n] || '', T(m.n), mv(m.t), ...sz.map(s => { const v = m.v?.[s]; return t.dual && second(v) ? `${mv(v)}\n${second(v)}` : mv(v); })]),
-      styles: { fontSize: 8.5, halign: 'center', cellPadding: 1.8 },
-      columnStyles: { 0: { cellWidth: 10, fontStyle: 'bold', textColor: C.acc }, 1: { halign: 'left', cellWidth: Math.max(56, 120 - sz.length * 8) } },
-      didParseCell: d => { if (sz.length > 1 && d.column.index === bi + 3) { d.cell.styles.fillColor = d.section === 'head' ? [255, 214, 190] : C.base; d.cell.styles.fontStyle = 'bold'; } }
-    });
+  /* 2. BILL OF MATERIALS */
+  if (t.bom.length) {
+    page(); h3('Bill of materials', 'per piece');
+    const hasImg = t.bom.some(b => img(b.img));
+    tbl({ head: [['#', ...(hasImg ? ['Image'] : []), 'Item', 'Description', 'Colour', 'Supplier', 'Qty / pc', 'Unit']],
+      body: t.bom.map((b, i) => [i + 1, ...(hasImg ? [''] : []), T(b.item), T(b.desc), T(b.color), T(b.supplier), T(b.qty), T(b.unit)]),
+      columnStyles: { 0: { cellWidth: 7, halign: 'center' }, ...(hasImg ? { 1: { cellWidth: 26 } } : {}), [hasImg ? 2 : 1]: { fontStyle: 'bold' }, [hasImg ? 6 : 5]: { halign: 'center' }, [hasImg ? 7 : 6]: { halign: 'center' } },
+      didParseCell: d => { if (hasImg && d.section === 'body' && img(t.bom[d.row.index]?.img)) d.cell.styles.minCellHeight = 20; },
+      didDrawCell: d => { if (hasImg && d.section === 'body' && d.column.index === 1) { const im = img(t.bom[d.row.index]?.img); if (im) fitImg(doc, im, d.cell.x + 1, d.cell.y + 1, d.cell.width - 2, d.cell.height - 2); } } });
   }
 
-  /* artwork details */
+  /* 3. COLOURWAYS: one page each */
+  const cws = t.qty.filter(q => q.name || q.hex);
+  for (const [i, q] of cws.entries()) {
+    page();
+    const qn = sz.reduce((a2, s2) => a2 + num(q.q?.[s2]), 0);
+    h3(`Colourway ${i + 1} of ${cws.length}: ${q.name || 'Unnamed'}`, qn ? `${qn.toLocaleString('en-IN')} pcs` : '');
+    const ch = bh * 0.92;
+    await sketch('f', M, y, bw, ch, { col: { body: q.hex, acc: q.trim }, art: 1 }); await sketch('b', M + bw + 5, y, bw, ch, { col: { body: q.hex, acc: q.trim }, art: 1 });
+    y += ch + 6;
+    h3('Colour list');
+    const rows = [['Body', q.hex, q.name, q.pms], ['Trim / rib', q.trim, q.trimName, q.trimPms], ...(q.parts || []).filter(p2 => p2.part || p2.name).map(p2 => [p2.part, p2.hex, p2.name, p2.pms]), ...t.brand.flatMap((b, j) => b.cols.map(cc => [`Artwork ${j + 1} (${b.place === 'Other' ? b.other : b.place})`, cc.hex, cc.name, '']))];
+    tbl({ head: [['Part', 'Colour', 'Colour name', 'Pantone / code']], body: rows.map(r => [T(r[0]), '', T(r[2]), T(r[3])]), columnStyles: { 0: { fontStyle: 'bold', cellWidth: 52 }, 1: { cellWidth: 20 } }, styles: { minCellHeight: 7 },
+      didDrawCell: d => { if (d.section === 'body' && d.column.index === 1) { doc.setFillColor(...rgb(rows[d.row.index][1])); doc.setDrawColor(...C.line); doc.roundedRect(d.cell.x + 2, d.cell.y + 1.2, d.cell.width - 4, d.cell.height - 2.4, .8, .8, 'FD'); } } });
+  }
+
+  /* 4. ARTWORK PLACEMENT & DETAILS */
   if (t.brand.length) {
-    h3('Artwork details', `sizes in ${U === 'inch' ? 'inches' : U}`, 74);
+    page();
+    h3('Artwork placement', `artwork drawn to scale · sizes in ${U === 'inch' ? 'inches' : U}`, bh + 22);
+    await sketch('f', M, y, bw, bh, { art: 1, artDims: 1 }); await sketch('b', M + bw + 5, y, bw, bh, { art: 1, artDims: 1 });
+    y += bh + 8;
+    h3('Artwork details', '', 74);
     for (const [i, b] of t.brand.entries()) {
       const X = M + 78, VW = CW - 80, LW = 31;
-      const rows = [['Placement', b.place === 'Other' ? b.other : b.place], ['Method', b.method], ['Artwork size', (b.w || b.h) ? `${mv(b.w) || '-'} x ${mv(b.h) || '-'}${uSym(U)} (W x H)${t.dual && second(b.w) ? `  ·  ${second(b.w)} x ${second(b.h)} ${secU}` : ''}` : ''], ['Position', b.pos], ['No. of colours', b.colors], ['Ink / thread refs', b.pms], ['Notes', b.notes], ...(t.cost.show && b.cost ? [['Cost per pc', `${cu} ${b.cost}`]] : [])].filter(r => r[1]);
+      const rows = [['Placement', b.place === 'Other' ? b.other : b.place], ['Method', b.method], ['Artwork size', (b.w || b.h) ? `${mv(b.w) || '-'} x ${mv(b.h) || '-'}${uSym(U)} (W x H)${t.dual && second(b.w) ? `  ·  ${second(b.w)} x ${second(b.h)} ${secU}` : ''}` : ''], ['Position', b.pos], ['No. of colours', b.colors], ['Ink / thread refs', b.pms]].filter(r => r[1]);
       font('normal', 8.3);
       const lines = rows.map(r => doc.splitTextToSize(T(r[1]), VW - LW));
-      let hh = 12 + lines.reduce((s, l) => s + l.length * 3.6 + 1.6, 0) + (b.cols.length ? 4 + Math.ceil(b.cols.length / 2) * 6 : 0);
+      let hh = 12 + lines.reduce((s2, l) => s2 + l.length * 3.6 + 1.6, 0) + (b.cols.length ? 4 + Math.ceil(b.cols.length / 2) * 6 : 0);
       hh = Math.max(hh, 62);
       need(hh + 4);
       doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(M, y, CW, hh, 2, 2, 'S');
       doc.setFillColor(...C.navy); doc.circle(M + 6, y + 6.5, 3.2, 'F'); font('bold', 8.5, [255, 255, 255]); doc.text(String(i + 1), M + 6, y + 7.6, { align: 'center' });
       font('bold', 10, C.navy); doc.text(T(`${b.place === 'Other' ? b.other || 'Artwork' : b.place}${b.method ? ' - ' + b.method : ''}`), M + 11.5, y + 7.8);
-      // artwork with size arrows
       const ax = M + 6, ay = y + 14, aw = 58, ah = hh - 26;
       doc.setFillColor(...C.soft); doc.roundedRect(ax - 2, ay - 2, aw + 12, ah + 12, 1.5, 1.5, 'F');
       const im = img(b.img);
@@ -564,69 +594,93 @@ async function buildPDF(t) {
         if (b.w) { dimLine(doc, rx, ry + rh + 3.5, rx + rw, ry + rh + 3.5); font('bold', 7.5, C.acc); doc.setFillColor(...C.soft); const lb = T(mv(b.w) + uSym(U)); const lw = doc.getTextWidth(lb) + 2; doc.rect(rx + rw / 2 - lw / 2, ry + rh + 1.6, lw, 3.8, 'F'); doc.text(lb, rx + rw / 2, ry + rh + 4.5, { align: 'center' }); }
         if (b.h) { dimLine(doc, rx + rw + 3.5, ry, rx + rw + 3.5, ry + rh); font('bold', 7.5, C.acc); doc.text(T(mv(b.h) + uSym(U)), rx + rw + 5, ry + rh / 2 + 1); }
       }
-      // details
       let ty = y + 14;
       rows.forEach((rw2, k) => { font('bold', 7.3, C.grey); doc.text(T(rw2[0]), X, ty); font('normal', 8.3); doc.text(lines[k], X + LW, ty); ty += lines[k].length * 3.6 + 1.6; });
       if (b.cols.length) {
-        font('bold', 7.3, C.grey); doc.text('Artwork colours', X, ty + 1); let cx = X + LW, cy = ty - 2.2;
+        font('bold', 7.3, C.grey); doc.text('Artwork colours', X, ty + 1); const cx = X + LW, cy = ty - 2.2;
         b.cols.forEach((cc, k) => { const col = k % 2, rr = Math.floor(k / 2); const px = cx + col * ((VW - LW) / 2), py = cy + rr * 6; doc.setFillColor(...rgb(cc.hex)); doc.setDrawColor(...C.line); doc.roundedRect(px, py, 4.5, 4.5, .8, .8, 'FD'); font('normal', 8); doc.text(doc.splitTextToSize(T(cc.name || cc.hex), (VW - LW) / 2 - 7)[0] || '', px + 6, py + 3.4); });
       }
       y += hh + 5;
     }
-    y += 2;
   }
 
-  /* design details: photo cards, two per row */
-  if (t.details.length) {
-    const cw = (CW - 5) / 2, LW = 25, VW = cw - 8 - LW, IH = 52;
-    const rowsOf = d => [['Specification', d.spec], ['Location', d.loc], ['Colour', d.colName || (d.hex && d.hex !== '#ffffff' ? d.hex : '')], ['Notes', d.notes]].filter(r => r[1]);
-    const hOf = d => { font('normal', 8); return 12 + (img(d.img) ? IH + 4 : 0) + rowsOf(d).reduce((a, r) => a + doc.splitTextToSize(T(r[1]), VW).length * 3.5 + 1.8, 0) + 3; };
-    h3('Design details', 'close-ups and specifications', 90);
-    for (let i = 0; i < t.details.length; i += 2) {
-      const pair = t.details.slice(i, i + 2), rh = Math.max(...pair.map(hOf));
-      need(rh + 2);
-      pair.forEach((d, j) => {
-        const x = M + j * (cw + 5), k = i + j; let yy = y;
-        doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(x, yy, cw, rh, 2, 2, 'S');
-        doc.setFillColor(...C.acc); doc.roundedRect(x + 3, yy + 3, 9, 5, 2.5, 2.5, 'F'); font('bold', 7.5, [255, 255, 255]); doc.text(`D${k + 1}`, x + 7.5, yy + 6.6, { align: 'center' });
-        font('bold', 9.5, C.navy); doc.text(doc.splitTextToSize(T(d.cat + (d.title ? ' - ' + d.title : '')), cw - 18)[0], x + 14, yy + 6.8);
-        yy += 11;
-        if (img(d.img)) { doc.setFillColor(...C.soft); doc.rect(x + 3, yy, cw - 6, IH, 'F'); fitImg(doc, d.img, x + 4, yy + 1, cw - 8, IH - 2); yy += IH + 4; }
-        rowsOf(d).forEach(([a, b]) => {
-          font('bold', 7, C.grey); doc.text(a, x + 4, yy + 2.6);
-          let tx = x + 4 + LW;
-          if (a === 'Colour') { doc.setFillColor(...rgb(d.hex)); doc.setDrawColor(...C.line); doc.rect(tx, yy, 3.4, 3.4, 'FD'); tx += 5; }
-          font('normal', 8); const ln = doc.splitTextToSize(T(b), VW - (a === 'Colour' ? 5 : 0)); doc.text(ln, tx, yy + 2.6); yy += ln.length * 3.5 + 1.8;
-        });
-      });
-      y += rh + 5;
-    }
-    y += 2;
-  }
-
-  /* BOM */
-  if (t.bom.length) { h3('Bill of materials'); tbl({ head: [['#', 'Item', 'Description', 'Colour', 'Supplier', 'Qty / pc', 'Unit', ...(t.cost.show ? [`Rate (${cu})`, 'Amount'] : [])]], body: t.bom.map((b, i) => [i + 1, T(b.item), T(b.desc), T(b.color), T(b.supplier), T(b.qty), T(b.unit), ...(t.cost.show ? [T(b.cost), (num(b.qty) * num(b.cost)).toFixed(2)] : [])]), columnStyles: { 0: { cellWidth: 7, halign: 'center' }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' }, 6: { halign: 'center' } } }); }
-  const cons = String(t.cons || '').split('\n').map(s => s.trim()).filter(Boolean);
-  if (cons.length) { h3('Construction & quality'); tbl({ body: cons.map((s, i) => [i + 1, T(s)]), columnStyles: { 0: { cellWidth: 7, halign: 'center', textColor: C.grey } } }); }
+  /* 5. CONSTRUCTION DETAILS (+ design details, labels & packaging) */
+  const cons = String(t.cons || '').split('\n').map(s2 => s2.trim()).filter(Boolean);
   const pk = t.pack, pkr = [['Main / brand label', pk.main], ['Size label', pk.size], ['Care label', pk.care], ['Hang tag', pk.tag], ['Individual packing', pk.poly], ['Outer carton', pk.carton], ['Pieces per carton', pk.per]].filter(r => r[1]);
-  if (pkr.length || pk.note) { h3('Labels & packaging'); kv([...pairs(pkr), ...(pk.note ? [[['Packing notes', pk.note]]] : [])]); }
-  if (t.qty.length) {
-    h3('Order quantity');
-    tbl({ head: [['Colourway', ...sz, 'Total']], body: [...t.qty.map(q => [T(q.name), ...sz.map(s => T(q.q?.[s] || '')), sz.reduce((a, s) => a + num(q.q?.[s]), 0).toLocaleString('en-IN')]), ['Total', ...sz.map(s => t.qty.reduce((a, q) => a + num(q.q?.[s]), 0).toLocaleString('en-IN')), c.qty.toLocaleString('en-IN')]],
-      styles: { halign: 'center' }, columnStyles: { 0: { halign: 'left', cellPadding: { left: 7, top: 1.5, bottom: 1.5, right: 1.5 }, cellWidth: 42 } },
-      didParseCell: d => { if (d.section === 'body' && d.row.index === t.qty.length) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = C.tint; } },
-      didDrawCell: d => { if (d.section === 'body' && d.column.index === 0 && d.row.index < t.qty.length) { doc.setFillColor(...rgb(t.qty[d.row.index].hex)); doc.setDrawColor(...C.line); doc.rect(d.cell.x + 1.8, d.cell.y + d.cell.height / 2 - 1.6, 3.2, 3.2, 'FD'); } } });
+  if (cons.length || t.details.length || pkr.length || pk.note) {
+    page();
+    if (cons.length) { h3('Construction details'); tbl({ body: cons.map((s2, i) => [i + 1, T(s2)]), columnStyles: { 0: { cellWidth: 7, halign: 'center', textColor: C.grey } } }); }
+    if (t.details.length) {
+      const cw = (CW - 5) / 2, LW = 25, VW = cw - 8 - LW, IH = 52;
+      const rowsOf = d => [['Specification', d.spec], ['Location', d.loc], ['Colour', d.colName || (d.hex && d.hex !== '#ffffff' ? d.hex : '')], ['How it looks', d.notes]].filter(r => r[1]);
+      const hOf = d => { font('normal', 8); return 12 + (img(d.img) ? IH + 4 : 0) + rowsOf(d).reduce((a2, r) => a2 + doc.splitTextToSize(T(r[1]), VW).length * 3.5 + 1.8, 0) + 3; };
+      h3('Design details', 'close-ups and specifications', 90);
+      for (let i = 0; i < t.details.length; i += 2) {
+        const pair = t.details.slice(i, i + 2), rh = Math.max(...pair.map(hOf));
+        need(rh + 2);
+        pair.forEach((d, j) => {
+          const x = M + j * (cw + 5), k = i + j; let yy = y;
+          doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(x, yy, cw, rh, 2, 2, 'S');
+          doc.setFillColor(...C.acc); doc.roundedRect(x + 3, yy + 3, 9, 5, 2.5, 2.5, 'F'); font('bold', 7.5, [255, 255, 255]); doc.text(`D${k + 1}`, x + 7.5, yy + 6.6, { align: 'center' });
+          font('bold', 9.5, C.navy); doc.text(doc.splitTextToSize(T(d.cat + (d.title ? ' - ' + d.title : '')), cw - 18)[0], x + 14, yy + 6.8);
+          yy += 11;
+          if (img(d.img)) { doc.setFillColor(...C.soft); doc.rect(x + 3, yy, cw - 6, IH, 'F'); fitImg(doc, d.img, x + 4, yy + 1, cw - 8, IH - 2); yy += IH + 4; }
+          rowsOf(d).forEach(([a2, b2]) => {
+            font('bold', 7, C.grey); doc.text(a2, x + 4, yy + 2.6);
+            let tx = x + 4 + LW;
+            if (a2 === 'Colour') { doc.setFillColor(...rgb(d.hex)); doc.setDrawColor(...C.line); doc.rect(tx, yy, 3.4, 3.4, 'FD'); tx += 5; }
+            font('normal', 8); const ln = doc.splitTextToSize(T(b2), VW - (a2 === 'Colour' ? 5 : 0)); doc.text(ln, tx, yy + 2.6); yy += ln.length * 3.5 + 1.8;
+          });
+        });
+        y += rh + 5;
+      }
+      y += 2;
+    }
+    if (pkr.length || pk.note) { h3('Labels & packaging'); kv([...pairs(pkr), ...(pk.note ? [[['Packing notes', pk.note]]] : [])]); }
   }
-  if (t.cost.show) { h3('Costing (per piece)'); kv(pairs([['Materials', money(c.mat, cu)], ['Branding', money(c.br, cu)], ['Making / CMT', money(num(t.cost.cmt), cu)], ['Packing', money(num(t.cost.pack), cu)], ['Freight', money(num(t.cost.freight), cu)], [`Overhead (${t.cost.ovh}%)`, money(c.ovh, cu)], ['Cost per piece', money(c.unit, cu)], [`Selling price (${t.cost.margin}% margin)`, money(c.price, cu)], ['Order quantity', c.qty.toLocaleString('en-IN') + ' pcs'], ['Order value', money(c.order, cu)]])); }
+
+  /* 6. SIZE BREAKUP & SIZE CHART */
+  page();
+  h3('Size breakup', `total order ${tq ? tq.toLocaleString('en-IN') + ' pcs' : '-'}${tq && sumQ !== tq ? ` · breakup adds up to ${sumQ.toLocaleString('en-IN')}` : ''}`);
+  tbl({ head: [['Colourway', ...sz, 'Total']], body: [...t.qty.map(q => [T(q.name), ...sz.map(s2 => T(q.q?.[s2] || '')), sz.reduce((a2, s2) => a2 + num(q.q?.[s2]), 0).toLocaleString('en-IN')]), ['Total', ...sz.map(s2 => t.qty.reduce((a2, q) => a2 + num(q.q?.[s2]), 0).toLocaleString('en-IN')), sumQ.toLocaleString('en-IN')]],
+    styles: { halign: 'center' }, columnStyles: { 0: { halign: 'left', cellPadding: { left: 7, top: 1.5, bottom: 1.5, right: 1.5 }, cellWidth: 42 } },
+    didParseCell: d => { if (d.section === 'body' && d.row.index === t.qty.length) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = C.tint; } },
+    didDrawCell: d => { if (d.section === 'body' && d.column.index === 0 && d.row.index < t.qty.length) { doc.setFillColor(...rgb(t.qty[d.row.index].hex)); doc.setDrawColor(...C.line); doc.rect(d.cell.x + 1.8, d.cell.y + d.cell.height / 2 - 1.6, 3.2, 3.2, 'FD'); } } });
+  const dm = dimsOf(t), Lm = Object.fromEntries(dm.map(d => [d.name, d.L]));
+  if (t.meas.length) {
+    const hasB = dm.some(d => d.view === 'b'), dh2 = (hasB ? bw : CW * 0.62) * VB[3] / VB[2] + 4;
+    h3('Points of measure', `highlighted at base size ${sz.length > 1 ? t.base : ''} · all values in ${U === 'inch' ? 'inches' : U}`, dh2 + 14);
+    if (hasB) { await sketch('f', M, y, bw, dh2, { dims: 1 }); await sketch('b', M + bw + 5, y, bw, dh2, { dims: 1 }); }
+    else { const w = CW * 0.62; await sketch('f', M + (CW - w) / 2, y, w, dh2, { dims: 1 }); }
+    y += dh2 + 6;
+    h3('Size chart', `${U === 'inch' ? 'inches' : U}${t.dual ? ` (${secU} below each value)` : ''} · tolerance ±`);
+    const bi = sz.indexOf(t.base);
+    tbl({
+      head: [['Ref', 'Point of measure', 'Tol ±', ...sz]],
+      body: t.meas.map(m => [Lm[m.n] || '', T(m.n), mv(m.t), ...sz.map(s2 => { const v = m.v?.[s2]; return t.dual && second(v) ? `${mv(v)}\n${second(v)}` : mv(v); })]),
+      styles: { fontSize: 8.5, halign: 'center', cellPadding: 1.8 },
+      columnStyles: { 0: { cellWidth: 10, fontStyle: 'bold', textColor: C.acc }, 1: { halign: 'left', cellWidth: Math.max(56, 120 - sz.length * 8) } },
+      didParseCell: d => { if (sz.length > 1 && d.column.index === bi + 3) { d.cell.styles.fillColor = d.section === 'head' ? [255, 214, 190] : C.base; d.cell.styles.fontStyle = 'bold'; } }
+    });
+  }
+  for (const ci of t.chartImgs.filter(x => img(x.img))) {
+    const data = IMGC[ci.img] || ci.img; let ar = 0.7;
+    try { const pp = doc.getImageProperties(data); ar = pp.height / pp.width; } catch (e) { }
+    const ih = Math.min(CW * ar, 170);
+    need(ih + 14); if (ci.cap) { h3(ci.cap, '', ih + 14); }
+    fitImg(doc, ci.img, M, y, CW, ih); y += ih + 6;
+  }
+
+  /* approval */
   if (t.notes) { h3('Notes & special instructions'); tbl({ body: [[T(t.notes)]] }); }
   const rv = t.revs.filter(r => r.r || r.desc);
   if (rv.length) { h3('Revision history'); tbl({ head: [['Rev', 'Date', 'Change']], body: rv.map(r => [T(r.r), fmtD(r.date), T(r.desc)]), columnStyles: { 0: { cellWidth: 16 }, 1: { cellWidth: 30 } } }); }
   h3('Approval', '', 34);
   const gw = (CW - 8) / 3;
-  [['Prepared by', t.appr.prep], ['Checked by', t.appr.check], ['Client approval', t.appr.client]].forEach(([a, b], i) => {
+  [['Prepared by', t.appr.prep], ['Checked by', t.appr.check], ['Client approval', t.appr.client]].forEach(([a2, b2], i) => {
     const x = M + i * (gw + 4); doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(x, y, gw, 24, 1.5, 1.5, 'S');
-    font('bold', 8, C.navy); doc.text(a, x + 3, y + 5); doc.setDrawColor(170, 170, 178); doc.line(x + 3, y + 17.5, x + gw - 3, y + 17.5);
-    font('normal', 7.3, C.grey); doc.text(T(`${b || 'Name'}  ·  Signature & date`), x + 3, y + 21.5);
+    font('bold', 8, C.navy); doc.text(a2, x + 3, y + 5); doc.setDrawColor(170, 170, 178); doc.line(x + 3, y + 17.5, x + gw - 3, y + 17.5);
+    font('normal', 7.3, C.grey); doc.text(T(`${b2 || 'Name'}  ·  Signature & date`), x + 3, y + 21.5);
   });
 
   /* header + footer on every page */
@@ -943,7 +997,7 @@ function bind() {
     const a = b.dataset.a, i = +b.dataset.i, p = PR(cur.product), t = cur;
     if (!['pdf', 'dup'].includes(a)) noteEdit(SECID[b.closest('.sec')?.id]);
     const blankSizes = () => Object.fromEntries(t.sizes.map(s => [s, '']));
-    const arr = { meas: t.meas, brand: t.brand, bom: t.bom, qty: t.qty, revs: t.revs, xspec: t.xspec }[a];
+    const arr = { meas: t.meas, brand: t.brand, bom: t.bom, qty: t.qty, revs: t.revs, xspec: t.xspec, chart: t.chartImgs }[a];
     if (arr) { arr.splice(i, 1); return commit(true); }
     if (a === 'det') { t.details.splice(i, 1); return commit(true); }
     if (a === 'addD') { t.details.push(newDet(t, b.dataset.c)); commit(true); return scrollToCard(t.details.length - 1); }
@@ -959,7 +1013,11 @@ function bind() {
     if (a === 'rmArt') Object.assign(t.brand[i], { img: '', iw: 0, ih: 0 });
     if (a === 'rmSk') t.img[b.dataset.i] = '';
     if (a === 'addBom') t.bom.push({ item: '', desc: '', qty: '1', unit: 'pc', color: '', supplier: '', cost: '' });
-    if (a === 'addQ') t.qty.push({ name: '', hex: '#cccccc', q: blankSizes() });
+    if (a === 'addQ') t.qty.push(newCW(t, t.sizes, { name: 'Colourway ' + (t.qty.length + 1) }));
+    if (a === 'addPart') (t.qty[i].parts ||= []).push({ part: '', hex: '#cccccc', name: '', pms: '' });
+    if (a === 'part') { t.qty[i].parts.splice(+b.dataset.j, 1); return commit(true); }
+    if (a === 'rmBimg') t.bom[i].img = '';
+    if (a === 'crop') return recrop(b.dataset.t);
     if (a === 'addR') { const n = t.revs.length; t.revs.push({ r: 'R' + n, date: today(), desc: '' }); t.info.rev = 'R' + n; }
     if (a === 'pdf') return exportPDF();
     if (a === 'dup') return duplicate(cur);
@@ -995,22 +1053,80 @@ function openMenu(b) {
 function closeMenu() { const m = $('#menu'); if (m && !m.hidden) { m.hidden = true; m.innerHTML = ''; } }
 function scrollToCard(i) { setTimeout(() => document.querySelector(`.det[data-drop="det:${i}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }
 let target = null;
-async function putImg(tg, f) {
-  noteEdit(tg.startsWith('art') ? 'Artwork' : tg.startsWith('det') ? 'Details' : 'Colours & sketch');
-  const [k, i] = tg.split(':');
+const KIND = { sk: ['Flat sketch', 1100, 'image/jpeg', false, 'sketches'], art: ['Artwork', 900, 'image/png', true, 'artwork'], det: ['Details', 800, 'image/jpeg', false, 'details'], bom: ['BOM', 600, 'image/jpeg', false, 'bom'], chart: ['Size chart', 1400, 'image/jpeg', false, 'size-charts'] };
+const fileURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+async function putImg(tg, f, noCrop) {
+  let [k, i] = tg.split(':');
+  const K = KIND[k]; if (!K) return;
+  noteEdit(K[0]);
+  if (!noCrop) {
+    const src = await fileURL(f).catch(() => null); if (!src) return toast('Could not read that image');
+    const out = await cropDialog(src); if (out == null) return;
+    if (out !== src) f = await (await fetch(out)).blob();
+  }
   let r;
-  try { r = await readImg(f, k === 'sk' ? 1100 : k === 'art' ? 900 : 800, k === 'art' ? 'image/png' : 'image/jpeg', k === 'art'); } catch (e) { return toast('Could not read that image'); }
-  const pid = cur.id, get = () => k === 'sk' ? [cur.img, i] : k === 'art' ? [cur.brand[+i], 'img'] : [cur.details[+i], 'img'];
+  try { r = await readImg(f, K[1], K[2], K[3]); } catch (e) { return toast('Could not read that image'); }
+  if (k === 'chart' && i === 'new') { cur.chartImgs.push({ img: '', cap: '' }); i = String(cur.chartImgs.length - 1); }
+  const pid = cur.id, get = () => k === 'sk' ? [cur.img, i] : k === 'art' ? [cur.brand[+i], 'img'] : k === 'det' ? [cur.details[+i], 'img'] : k === 'bom' ? [cur.bom[+i], 'img'] : [cur.chartImgs[+i], 'img'];
   const [o, key] = get(); if (!o) return;
   o[key] = r.data;
   if (k === 'art') { Object.assign(o, { iw: r.w, ih: r.h }); if (!o.h && parseM(o.w) > 0) o.h = stor(parseM(o.w) * r.h / r.w, cur.unit, cur.frac); }
   commit(true); toast('Uploading image…');
   try {
-    const url = await toCloud(r.data, k === 'art' ? 'artwork' : k === 'sk' ? 'sketches' : 'details');
+    const url = await toCloud(r.data, K[4]);
     if (cur.id !== pid) return;
     const [o2, key2] = get(); if (o2 && o2[key2] === r.data) { o2[key2] = url; save(); }
     toast(k === 'det' ? `Image added to D${+i + 1}` : 'Image added');
   } catch (e) { toast('Upload failed, image kept in this tech pack: ' + e.message); }
+}
+async function recrop(tg) {
+  const [k, i] = tg.split(':'), o = k === 'sk' ? cur.img[i] : k === 'art' ? cur.brand[+i]?.img : k === 'det' ? cur.details[+i]?.img : k === 'bom' ? cur.bom[+i]?.img : cur.chartImgs[+i]?.img;
+  const src = img(o); if (!src) return;
+  const out = await cropDialog(src.startsWith('data:') ? src : (await toData(src)) || src, true); if (out == null || out === src) return;
+  putImg(tg, await (await fetch(out)).blob(), true);
+}
+/* crop dialog: drag the box to move, drag a corner to resize */
+function cropDialog(src, again) {
+  return new Promise(res => {
+    const AR = [['free', 'Free'], ['1', 'Square'], ['1.3333', '4:3'], ['0.75', '3:4'], ['1.7778', '16:9']];
+    modal(again ? 'Crop image' : 'Crop image before adding', `<p>Drag the box to move it, drag a corner to resize. Or use the full image.</p>
+      <div class="crop"><div class="cwrap" id="cwrap"><img id="cimg" alt=""><div class="cbox" id="cbox"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div></div>
+      <div class="row ars" style="margin-top:12px"><span class="note">Shape</span>${AR.map(([v, l]) => `<button type="button" class="btn sm${v === 'free' ? ' on' : ''}" data-ar="${v}">${l}</button>`).join('')}</div>`, [['Cancel'], ['Use full image'], ['Crop & use', 'pri']], true)
+      .then(r => {
+        if (r === 1) return res(src);
+        if (r !== 2 || !st.W) return res(null);
+        try {
+          const im = $('#cimg'), fx = im.naturalWidth / st.W, fy = im.naturalHeight / st.H, c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(st.w * fx)); c.height = Math.max(1, Math.round(st.h * fy));
+          c.getContext('2d').drawImage(im, st.x * fx, st.y * fy, st.w * fx, st.h * fy, 0, 0, c.width, c.height);
+          res(c.toDataURL('image/png'));
+        } catch (e) { toast('Could not crop this image, using it uncropped'); res(src); }
+      });
+    const st = { x: 0, y: 0, w: 0, h: 0, W: 0, H: 0, ar: 0 }, im = $('#cimg'), box = $('#cbox');
+    const draw = () => Object.assign(box.style, { left: st.x + 'px', top: st.y + 'px', width: st.w + 'px', height: st.h + 'px' });
+    const reset = () => { const m = 0.06; if (st.ar) { let w = st.W * (1 - 2 * m), h = w / st.ar; if (h > st.H * (1 - 2 * m)) { h = st.H * (1 - 2 * m); w = h * st.ar; } Object.assign(st, { w, h, x: (st.W - w) / 2, y: (st.H - h) / 2 }); } else Object.assign(st, { x: st.W * m, y: st.H * m, w: st.W * (1 - 2 * m), h: st.H * (1 - 2 * m) }); draw(); };
+    if (!src.startsWith('data:')) im.crossOrigin = 'anonymous';
+    im.onload = () => { st.W = im.clientWidth; st.H = im.clientHeight; reset(); };
+    im.src = src;
+    $$('[data-ar]', $('#dlg')).forEach(b => b.onclick = () => { $$('[data-ar]', $('#dlg')).forEach(x => x.classList.toggle('on', x === b)); st.ar = b.dataset.ar === 'free' ? 0 : +b.dataset.ar; reset(); });
+    let drag = null;
+    box.onpointerdown = e => { e.preventDefault(); box.setPointerCapture(e.pointerId); drag = { h: e.target.dataset.h || 'move', sx: e.clientX, sy: e.clientY, o: { ...st } }; };
+    box.onpointermove = e => {
+      if (!drag) return;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy, o = drag.o, MIN = 24, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+      if (drag.h === 'move') { st.x = cl(o.x + dx, 0, st.W - o.w); st.y = cl(o.y + dy, 0, st.H - o.h); }
+      else {
+        let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+        if (drag.h.includes('w')) x1 = cl(o.x + dx, 0, x2 - MIN); else x2 = cl(x2 + dx, x1 + MIN, st.W);
+        if (drag.h.includes('n')) y1 = cl(o.y + dy, 0, y2 - MIN); else y2 = cl(y2 + dy, y1 + MIN, st.H);
+        let w = x2 - x1, h = y2 - y1;
+        if (st.ar) { h = w / st.ar; if (drag.h.includes('n')) y1 = y2 - h; else y2 = y1 + h; if (y1 < 0 || y2 > st.H) { h = drag.h.includes('n') ? y2 : st.H - y1; w = h * st.ar; if (drag.h.includes('w')) x1 = x2 - w; if (drag.h.includes('n')) y1 = y2 - h; } }
+        Object.assign(st, { x: x1, y: y1, w, h });
+      }
+      draw();
+    };
+    box.onpointerup = () => { drag = null; };
+  });
 }
 function bindPaste() {
   const mark = e => { const c = e.target.closest?.('[data-drop]'); if (!c) return; target = c.dataset.drop; $$('[data-drop].act').forEach(x => x.classList.remove('act')); c.classList.add('act'); };
