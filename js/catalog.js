@@ -268,7 +268,7 @@
     var emptyEl = document.getElementById('catalogEmpty');
     var params = new URLSearchParams(window.location.search);
     var state = {
-      cat: params.get('cat') || 'all',
+      cat: (data.catAlias && data.catAlias[params.get('cat')]) || params.get('cat') || 'all',
       q: params.get('search') || ''
     };
     if (searchEl) searchEl.value = state.q;
@@ -379,7 +379,31 @@
     if (companyLineEl && settings.companyName) companyLineEl.textContent = 'A brand by ' + settings.companyName;
   }
 
+  // Merge duplicate categories (e.g. "Backpack" / "Backpacks") into one,
+  // and hide categories that have no active products.
+  function cleanCatalog(data) {
+    var counts = {};
+    data.products.forEach(function (p) { counts[p.category] = (counts[p.category] || 0) + 1; });
+    var keep = {};
+    data.categories.forEach(function (c) {
+      var k = normName(c.name);
+      if (!keep[k] || (counts[c.id] || 0) > (counts[keep[k].id] || 0)) keep[k] = c;
+    });
+    var alias = {};
+    data.categories.forEach(function (c) { alias[c.id] = keep[normName(c.name)].id; });
+    data.products = data.products.map(function (p) {
+      return alias[p.category] && alias[p.category] !== p.category ? Object.assign({}, p, { category: alias[p.category] }) : p;
+    });
+    var merged = {};
+    data.products.forEach(function (p) { merged[p.category] = true; });
+    data.allCategories = data.categories;
+    data.categories = data.categories.filter(function (c) { return keep[normName(c.name)] === c && merged[c.id]; });
+    data.catAlias = alias;
+    return data;
+  }
+
   function renderAll(data) {
+    cleanCatalog(data);
     renderNav(data.categories, data.products);
     renderHero(data.categories);
     renderRail(data.categories);
