@@ -38,13 +38,71 @@
   }
 
   // ---------- NAV LINKS ----------
-  function renderNav(categories) {
+  // Shows only categories that have active products, merges duplicates
+  // (e.g. "Backpack" / "Backpacks"), and groups clothing under an Apparel dropdown.
+  var APPAREL_ITEMS = [
+    { label: 'Round Neck T-Shirt', keys: ['round neck', 'round-neck', 't-shirt', 'tshirt', 't shirt'] },
+    { label: 'Polo T-Shirt',       keys: ['polo'] },
+    { label: 'Jacket',             keys: ['jacket'] },
+    { label: 'Cap',                keys: ['cap'] },
+    { label: 'Sweatshirt',         keys: ['sweatshirt', 'sweat shirt', 'hoodie'] },
+    { label: 'Shirt',              keys: ['shirt'] }
+  ];
+  function normName(n) {
+    return String(n || '').toLowerCase().replace(/[^a-z]/g, '').replace(/(es|s)$/, '');
+  }
+  function isApparelCat(c) {
+    var n = String(c.name || '').toLowerCase();
+    if (/apparel/.test(n)) return true;
+    return APPAREL_ITEMS.some(function (it) { return it.keys.some(function (k) { return n.indexOf(k) !== -1; }); });
+  }
+  function renderNav(categories, products) {
     var el = document.getElementById('navLinks');
     if (!el) return;
-    var html = categories.map(function (c) {
-      return '<a href="catalog.html?cat=' + encodeURIComponent(c.id) + '" class="site-nav__link">' + esc(c.name) + '</a>';
+    products = products || [];
+    var counts = {};
+    products.forEach(function (p) { if (p.active !== false) counts[p.category] = (counts[p.category] || 0) + 1; });
+
+    // merge duplicates by name, keep the one with the most products
+    var byName = {};
+    categories.forEach(function (c) {
+      var k = normName(c.name);
+      if (!byName[k] || (counts[c.id] || 0) > (counts[byName[k].id] || 0)) byName[k] = c;
+    });
+    var unique = categories.filter(function (c) { return byName[normName(c.name)] === c; });
+    var withProducts = unique.filter(function (c) { return (counts[c.id] || 0) > 0; });
+
+    function link(href, label, cls) {
+      return '<a href="' + href + '" class="' + (cls || 'site-nav__link') + '">' + esc(label) + '</a>';
+    }
+    function catHref(c) { return 'catalog.html?cat=' + encodeURIComponent(c.id); }
+
+    // Apparel dropdown
+    var apparelCat = null;
+    unique.forEach(function (c) { if (/apparel/i.test(c.name)) apparelCat = c; });
+    var used = {};
+    var sub = APPAREL_ITEMS.map(function (it) {
+      var match = null;
+      unique.forEach(function (c) {
+        if (match || used[c.id]) return;
+        var n = String(c.name || '').toLowerCase();
+        if (it.label === 'Shirt' && /t-?\s?shirt|polo|sweat/.test(n)) return;
+        if (it.label === 'Round Neck T-Shirt' && /polo/.test(n)) return;
+        if (it.keys.some(function (k) { return n.indexOf(k) !== -1; })) match = c;
+      });
+      if (match) used[match.id] = true;
+      var href = match ? catHref(match) : 'catalog.html?search=' + encodeURIComponent(it.label);
+      return link(href, it.label, 'site-nav__sublink');
     }).join('');
-    el.innerHTML = html;
+    var apparel =
+      '<div class="site-nav__dropdown">' +
+        '<a href="' + (apparelCat ? catHref(apparelCat) : 'catalog.html') + '" class="site-nav__link site-nav__droplabel" aria-haspopup="true">Apparel <span aria-hidden="true">&#9662;</span></a>' +
+        '<div class="site-nav__submenu">' + sub + '</div>' +
+      '</div>';
+
+    var rest = withProducts.filter(function (c) { return !isApparelCat(c); })
+      .map(function (c) { return link(catHref(c), c.name); }).join('');
+    el.innerHTML = apparel + rest;
   }
 
   // ---------- HERO CAROUSEL ----------
@@ -322,7 +380,7 @@
   }
 
   function renderAll(data) {
-    renderNav(data.categories);
+    renderNav(data.categories, data.products);
     renderHero(data.categories);
     renderRail(data.categories);
     renderEdit(data.products, data.categories);
