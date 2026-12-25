@@ -44,6 +44,7 @@
     { label: 'Round Neck T-Shirt', keys: ['round neck', 'round-neck', 't-shirt', 'tshirt', 't shirt'] },
     { label: 'Polo T-Shirt',       keys: ['polo'] },
     { label: 'Jacket',             keys: ['jacket'] },
+    { label: 'Overcoat',           keys: ['overcoat', 'over coat'] },
     { label: 'Cap',                keys: ['cap'] },
     { label: 'Sweatshirt',         keys: ['sweatshirt', 'sweat shirt', 'hoodie'] },
     { label: 'Shirt',              keys: ['shirt'] }

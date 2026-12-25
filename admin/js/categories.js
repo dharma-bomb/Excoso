@@ -119,6 +119,42 @@
     });
   }
 
+  // ---------- Merge duplicate categories (e.g. "Backpack" + "Backpacks") ----------
+  function normName(n) { return String(n || '').toLowerCase().replace(/[^a-z]/g, '').replace(/(es|s)$/, ''); }
+  function mergeDuplicates() {
+    db.collection('products').get().then(function (snap) {
+      var prods = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      var counts = {};
+      prods.forEach(function (p) { counts[p.category] = (counts[p.category] || 0) + 1; });
+      var groups = {};
+      CMS.categories.forEach(function (c) { var k = normName(c.name); (groups[k] = groups[k] || []).push(c); });
+      var plan = [];
+      Object.keys(groups).forEach(function (k) {
+        var g = groups[k];
+        if (g.length < 2) return;
+        g.sort(function (a, b) { return (counts[b.id] || 0) - (counts[a.id] || 0); });
+        plan.push({ keep: g[0], drop: g.slice(1) });
+      });
+      if (!plan.length) { alert('No duplicate categories found.'); return; }
+      var msg = 'This will merge these duplicates:\n\n' + plan.map(function (x) {
+        return 'Keep "' + x.keep.name + '"  \u2190  remove ' + x.drop.map(function (d) {
+          return '"' + d.name + '" (' + (counts[d.id] || 0) + ' products moved)';
+        }).join(', ');
+      }).join('\n') + '\n\nProducts are moved, not deleted. Continue?';
+      if (!confirm(msg)) return;
+      var batch = db.batch();
+      plan.forEach(function (x) {
+        x.drop.forEach(function (d) {
+          prods.forEach(function (p) { if (p.category === d.id) batch.update(db.collection('products').doc(p.id), { category: x.keep.id }); });
+          batch.delete(db.collection('categories').doc(d.id));
+        });
+      });
+      return batch.commit().then(function () { alert('Duplicates merged.'); return loadCategories(); });
+    }).catch(function (err) { CMS.showErrorBanner('Could not merge duplicates: ' + err.message); });
+  }
+  var mergeBtn = document.getElementById('mergeDupCatsBtn');
+  if (mergeBtn) mergeBtn.addEventListener('click', mergeDuplicates);
+
   document.getElementById('addCategoryBtn').addEventListener('click', function () { openCategoryModal(null); });
 
   document.addEventListener('excoso:authed', function () { loadCategories(); });

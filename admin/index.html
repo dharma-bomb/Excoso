@@ -137,7 +137,10 @@
       <section class="a-panel" id="pageCategories" style="display:none;">
         <div class="a-panel__head">
           <h2>Categories</h2>
-          <button class="a-btn a-btn--solid a-btn--sm" id="addCategoryBtn">+ Add Category</button>
+          <div style="display:flex;gap:0.6rem;">
+            <button class="a-btn a-btn--ghost a-btn--sm" id="mergeDupCatsBtn">Merge Duplicates</button>
+            <button class="a-btn a-btn--solid a-btn--sm" id="addCategoryBtn">+ Add Category</button>
+          </div>
         </div>
         <div id="categoryList" class="a-list"><p class="a-loading">Loading&hellip;</p></div>
       </section>
@@ -205,7 +208,7 @@
 <script src="js/cloudinary.js"></script>
 <script src="js/main.js"></script>
 <script src="js/dashboard.js"></script>
-<script src="js/categories.js"></script>
+<script src="js/categories.js?v=20261225"></script>
 <script src="js/products.js"></script>
 <script src="js/banners.js"></script>
 <script src="js/settings.js"></script>
